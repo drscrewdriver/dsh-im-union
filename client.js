@@ -49,7 +49,7 @@ window.__ModuleLoader__.load({
   var REPO_URL = "https://github.com/drscrewdriver/dsh-im-union";
   var STAR_NS = "im-union";
   var STAR_GEN = "v4"; /* ladder:gen */
-  var STAR_VERSION = "0.5.11-rc.1"; /* ladder:ver */
+  var STAR_VERSION = "0.5.11"; /* ladder:ver */
   var LANGS = ["zh", "en", "ja", "ko", "fr", "de", "it", "ru", "es", "pt"];
 
   // 三代共享：GitHub 单色 mark（octicon 轮廓，fill 随 currentColor）。
