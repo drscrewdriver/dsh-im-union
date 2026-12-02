@@ -39,16 +39,17 @@ window.__ModuleLoader__.load({
     var API_BASE = '/api/dsh-im-union';
     var REPO_URL = 'https://github.com/drscrewdriver/dsh-im-union';
 
-/* __STAR_INLINE_BEGIN__ — 手写内联 star 面板（v1→v2→v3 阶梯，_tools/star-row 计划）。
+/* __STAR_INLINE_BEGIN__ — 手写内联 star 面板（v1→v2→v3→v4 阶梯，_tools/star-row 计划）。
  * 本仓浏览器半边是手写 JS/无 TS 构建，插不进 star-row-copy.ts，故内联等价实现
  * （沿用 dsh-preset-doctor 先例）。STAR_GEN / STAR_VERSION 由 _tools/star-row/ladder.mjs
- * 每次发版改写：v1 = 话术+★CTA+×隐藏；v2 = 一行页脚点过即收；v3 = 两行页脚「我已支持」才收。
+ * 每次发版改写：v1 = 话术+★CTA+×隐藏；v2 = 一行页脚点过即收；v3 = 两行页脚「我已支持」才收
+ * （冻结版见 gens/inline.star-panel.v3.js）；v4 = 三动作描边胶囊 + v4.supported 键。
  * 契约由本仓 tests/star-panel.test.* 锁定（★/💬 跳转语义、写键、旧键不迁值、10 语）。 */
 (function () {
   var REPO_URL = "https://github.com/drscrewdriver/dsh-im-union";
   var STAR_NS = "im-union";
-  var STAR_GEN = "v3"; /* ladder:gen */
-  var STAR_VERSION = "0.5.10"; /* ladder:ver */
+  var STAR_GEN = "v4"; /* ladder:gen */
+  var STAR_VERSION = "0.5.11-rc.1"; /* ladder:ver */
   var LANGS = ["zh", "en", "ja", "ko", "fr", "de", "it", "ru", "es", "pt"];
 
   // 三代共享：GitHub 单色 mark（octicon 轮廓，fill 随 currentColor）。
@@ -92,6 +93,7 @@ window.__ModuleLoader__.load({
   var K_V1 = "dsh.star." + STAR_NS + ".dismissed";
   var K_V2 = "dsh.star." + STAR_NS + ".v2.dismissed";
   var K_V3 = "dsh.star." + STAR_NS + ".v3.supported";
+  var K_V4 = "dsh.star." + STAR_NS + ".v4.supported";
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k) { try { localStorage.setItem(k, "1"); } catch (e) {} }
   function lsRm(k) { try { if (localStorage.getItem(k) !== null) localStorage.removeItem(k); } catch (e) {} }
@@ -118,6 +120,12 @@ window.__ModuleLoader__.load({
   function footItem(d, tag, text, href) {
     var el = d.createElement(tag); el.className = "dsh-star-ask";
     if (tag === "a" && href) { el.href = href; el.target = "_blank"; el.rel = "noopener noreferrer"; }
+    el.textContent = text; return el;
+  }
+  function footBtn(d, tag, text, href) {
+    var el = d.createElement(tag); el.className = "dsh-star-btn";
+    if (tag === "a" && href) { el.href = href; el.target = "_blank"; el.rel = "noopener noreferrer"; }
+    if (tag === "button") el.type = "button";
     el.textContent = text; return el;
   }
   function dot(d) { var x = d.createElement("span"); x.className = "dsh-star-dot"; x.textContent = "·"; return x; }
@@ -163,47 +171,55 @@ window.__ModuleLoader__.load({
       st2.addEventListener("click", collapse2); is2.addEventListener("click", collapse2);
       return r2;
     }
-    // v3
+    // v4（v3 结构 + 三动作描边胶囊；STAR_GEN 仍为 v3 的仓走本分支即升级为 v4 语义）
     inject(d, "dsh-star-foot-style", FOOT +
-      ".dsh-star-foot{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.dsh-star-foot-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}" +
-      ".dsh-star-foot .dsh-star-support{appearance:none;border:0;background:none;padding:0;margin:0;font:inherit;line-height:inherit;color:inherit;cursor:pointer;opacity:.72;text-decoration:underline;text-underline-offset:2px}.dsh-star-foot .dsh-star-support:hover{opacity:1}" +
-      ".dsh-star-foot-collapsed{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;line-height:1.6;color:inherit;opacity:.72;margin-top:10px}.dsh-star-foot-collapsed a{color:inherit;text-decoration:none}.dsh-star-foot-collapsed a:hover{text-decoration:underline}");
+      ".dsh-star-foot{display:flex;flex-direction:column;align-items:flex-start;gap:6px;opacity:.85}.dsh-star-foot-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}" +
+      ".dsh-star-foot .dsh-star-ask{opacity:.8}" +
+      ".dsh-star-btn{display:inline-flex;align-items:center;gap:4px;flex:none;appearance:none;font:inherit;font-size:11px;line-height:1.5;padding:2px 10px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;text-decoration:none;opacity:.75}" +
+      ".dsh-star-btn:hover{opacity:1;background:rgba(127,127,127,.12);text-decoration:none}" +
+      ".dsh-star-foot-collapsed{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;line-height:1.6;color:inherit;opacity:.72;margin-top:10px}" +
+      ".dsh-star-foot-collapsed .dsh-star-row{display:inline-flex;align-items:center;gap:7px;color:inherit;text-decoration:none}" +
+      ".dsh-star-foot-collapsed a{color:inherit;text-decoration:none}");
     var n3 = neutralLink(d);
-    lsRm(K_V2); lsRm(K_V1); // v3 加载即清两旧键，不迁值
+    lsRm(K_V3); lsRm(K_V2); lsRm(K_V1); // v4 加载即清三旧键，不迁值
     var iss = issuesUrl();
-    if (lsGet(K_V3) === "1") {
+    if (lsGet(K_V4) === "1") {
       var box = d.createElement("div"); box.className = "dsh-star-foot-collapsed";
       n3.className = "dsh-star-row"; box.appendChild(n3);
-      box.appendChild(footItem(d, "a", "💬 " + (ISSUE_TXT[L] || ISSUE_TXT.en), iss));
+      box.appendChild(footBtn(d, "a", "💬 " + (ISSUE_TXT[L] || ISSUE_TXT.en), iss));
       return box;
     }
     var r3 = d.createElement("div"); r3.className = "dsh-star-foot";
     var l1 = d.createElement("div"); l1.className = "dsh-star-foot-line";
     var v3 = d.createElement("span"); v3.className = "dsh-star-ver"; v3.textContent = "v" + STAR_VERSION; l1.appendChild(v3);
     l1.appendChild(dot(d)); l1.appendChild(footItem(d, "span", FASK[L] || FASK.en));
-    l1.appendChild(footItem(d, "a", "⭐ " + (STAR_TXT[L] || STAR_TXT.en), REPO_URL));
+    l1.appendChild(footBtn(d, "a", "⭐ " + (STAR_TXT[L] || STAR_TXT.en), REPO_URL));
     l1.appendChild(dot(d));
-    var sup = d.createElement("button"); sup.type = "button"; sup.className = "dsh-star-support"; sup.textContent = SUPPORT_TXT[L] || SUPPORT_TXT.en;
+    var sup = d.createElement("button"); sup.type = "button"; sup.className = "dsh-star-btn dsh-star-support"; sup.textContent = SUPPORT_TXT[L] || SUPPORT_TXT.en;
     sup.addEventListener("click", function () {
-      lsSet(K_V3);
+      lsSet(K_V4);
       if (r3.parentNode) {
         var b = d.createElement("div"); b.className = "dsh-star-foot-collapsed";
         var nn = neutralLink(d); nn.className = "dsh-star-row"; b.appendChild(nn);
-        b.appendChild(footItem(d, "a", "💬 " + (ISSUE_TXT[L] || ISSUE_TXT.en), iss));
+        b.appendChild(footBtn(d, "a", "💬 " + (ISSUE_TXT[L] || ISSUE_TXT.en), iss));
         r3.parentNode.replaceChild(b, r3);
       }
     });
     l1.appendChild(sup);
     var l2 = d.createElement("div"); l2.className = "dsh-star-foot-line";
-    l2.appendChild(footItem(d, "a", "💬 " + (ISSUE_TXT[L] || ISSUE_TXT.en), iss));
+    l2.appendChild(footBtn(d, "a", "💬 " + (ISSUE_TXT[L] || ISSUE_TXT.en), iss));
     r3.appendChild(l1); r3.appendChild(l2);
     return r3;
   }
 
   // 暴露给宿主挂载：返回一个 DOM 元素，由各仓设置卡卡尾 append。
-  window.__StarPanel = { mount: function (doc) { return render(doc || document); }, GEN: STAR_GEN, NS: STAR_NS };
+  // 部分仓（如 skill-harbor）的单测会在 Node 里 import 本模块，无 window 时只定义不导出全局。
+  var __starApi = { mount: function (doc) { return render(doc || (typeof document !== "undefined" ? document : null)); }, GEN: STAR_GEN, NS: STAR_NS };
+  if (typeof window !== "undefined") window.__StarPanel = __starApi;
+  if (typeof globalThis !== "undefined") globalThis.__StarPanel = __starApi;
 })();
 /* __STAR_INLINE_END__ */
+
 
 
     var STATE_POLL_MS = 60000;
