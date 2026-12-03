@@ -6,8 +6,11 @@
  * handler **返回值即 outcome/answer**，调 next() 才委派下游（网页 UI）；
  * 因此本层必须把返回值透传给 cordis、把 next 透传给 handler——吞返回值
  * 等于整个接管面假接管（订阅了但永远委派）。以 {global, prepend} 抢在
- * 网页 UI 之前拿到请求。ctx.on 签名代际差异（4 参带 options vs 2 参直挂）
- * 一次探测收敛分派；老线 userQuestions.ask 装饰分支在 P1 落地（见 TODO）。
+ * 网页 UI 之前拿到请求。ctx.on 只有一个真实签名 `on(name, listener, options?)`
+ * （4.0.4 / 4.0.5 / 4.1.0 逐字一致，且 `on.length` 恒为 3）；「4 参带 filter」这个
+ * 形态在宿主历史上**从未存在**，不许再拿它当兼容分支去探测——探测在 cordis 上从根上
+ * 不成立（注册期不校验 callable），见 subscribeEvent 的注释。
+ * 老线 userQuestions.ask 装饰分支在 P1 落地（见 TODO）。
  */
 import type { CordisLike } from '../types.js'
 
@@ -51,8 +54,21 @@ export interface InteractionHandlers {
 
 type Unsubscribe = () => void
 
-/** 探测式订阅：先按 4 参 + options 形态，抛错退 2 参形态，再退 3 参形态。
- * handler 允许返回值（waterfall 接管语义长在返回值上）。 */
+/**
+ * 订阅事件，返回退订函数。handler 允许返回值（waterfall 接管语义长在返回值上）。
+ *
+ * 只走 cordis 的唯一真实签名 `on(name, listener, options?)`。探测式兼容在这里
+ * 从根上不成立（实测两种死法，都由「把非函数塞进 listener 位」引起）：
+ * - 注册期不校验 callable：`on` 内部只做 `reflect.bind(listener)`，而它是
+ *   `new Proxy(target, {apply})`——对 `{}` 也构造成功，于是「注册没抛错」被误读成
+ *   「该形态被支持」，后续正确形态永不尝试；
+ * - 炸在派发：`Reflect.apply({}, ...)`（4.1.0 → Function.prototype.apply was called
+ *   on #<Object>）或 `hook.callback.bind(...)`（4.0.4 → hook.callback.bind is not a function）。
+ * 又因为探测时把 handler 误写成第四参，options 变成 `{prepend: true}`，这个坏监听器
+ * 被 unshift 到链首，整条 waterfall 在第一个节点就断——审批与提问双双静默失效。
+ *
+ * 铁律：listener 必须是函数；订阅失败只降级为 noop + 一条 warn，绝不拖垮 apply。
+ */
 export function subscribeEvent(
   ctx: CordisLike,
   event: string,
@@ -60,23 +76,19 @@ export function subscribeEvent(
   options?: { global?: boolean; prepend?: boolean },
 ): Unsubscribe {
   if (typeof ctx.on !== 'function') return () => undefined
-  const attempts: Array<() => unknown> = [
-    () => (ctx.on as any)(event, {}, handler, options),
-    () => (ctx.on as any)(event, handler),
-    () => (ctx.on as any)(event, {}, handler),
-  ]
-  let lastError: unknown
-  for (const attempt of attempts) {
-    try {
-      const ret = attempt()
-      if (typeof ret === 'function') return ret as Unsubscribe
-      return () => undefined
-    } catch (error) {
-      lastError = error
-    }
+  if (typeof handler !== 'function') {
+    ctx.logger('dsh-im-union').warn(`事件订阅跳过 ${event}：listener 不是函数`)
+    return () => undefined
   }
-  ctx.logger('dsh-im-union').warn(`事件订阅失败 ${event}: ${lastError instanceof Error ? lastError.message : String(lastError)}`)
-  return () => undefined
+  try {
+    const ret = (ctx.on as any)(event, handler, options ?? {})
+    return typeof ret === 'function' ? (ret as Unsubscribe) : () => undefined
+  } catch (error) {
+    ctx.logger('dsh-im-union').warn(
+      `事件订阅失败 ${event}: ${error instanceof Error ? error.message : String(error)}`,
+    )
+    return () => undefined
+  }
 }
 
 /** 挂全部交互监听，返回总退订。 */
@@ -100,8 +112,19 @@ export function attachInteraction(ctx: CordisLike, handlers: InteractionHandlers
       subscribeEvent(
         ctx,
         'user-questions/request',
-        (request: QuestionRequest, next: () => Promise<QuestionAnswer>) =>
-          handlers.onQuestion?.(request, typeof next === 'function' ? next : async () => ({ answers: [] })),
+        // 观察者形态**只有一个出口**：`return next()`。`next` 缺位时绝不能合成答案——
+        // 旧实现用「空答案数组」兜底，等于替用户答了一批空答案，观察者当场变成 claim 者，
+        // 「面板消失」会以「模型收到空答案」的形式重现。这里只 warn + 返回 undefined，
+        // 把失败交还宿主的 no-answerer 路径（宿主自己的 NO_PROVIDER 比一张假答案诚实）。
+        (request: QuestionRequest, next: () => Promise<QuestionAnswer>) => {
+          if (typeof next !== 'function') {
+            ctx.logger('dsh-im-union').warn(
+              'user-questions/request 未提供 next：观察者不合成答案，交还宿主',
+            )
+            return undefined
+          }
+          return handlers.onQuestion?.(request, next)
+        },
         { global: true, prepend: true },
       ),
     )

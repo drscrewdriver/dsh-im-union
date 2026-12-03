@@ -431,8 +431,26 @@ export class ImUnionEngine {
     return this.broker.handleApproval(request, next)
   }
 
-  handleQuestion(request: QuestionRequest, next: () => Promise<QuestionAnswer>): Promise<QuestionAnswer> {
-    return this.broker.handleQuestion(request, next)
+  /**
+   * 提问接管入口（index.ts 传给 attachInteraction）。
+   *
+   * 让位门槛在 broker 里（会话未绑定 IM / 账号已卸 / 同聊天已有未完成提问 → `return next()`），
+   * 这里只给 `next()` 回退路径上的 rejection 加一条**分流日志**：命中
+   * `NO_PROVIDER|no user-questions answerer` 记「桌面无答案方，不是本插件的结论」，
+   * 未命中记原始错误。命中与否都原样 rethrow——`next()` 回退是「我不接，交给你」，
+   * 裁决权那一刻已经还给宿主，它自己的 `NO_PROVIDER` 就是正确终点。把「挂住不返回」
+   * 写在让位路径上，只会把一次可读的明确失败变成永远不返回的悬挂提问。
+   */
+  async handleQuestion(request: QuestionRequest, next: () => Promise<QuestionAnswer>): Promise<QuestionAnswer> {
+    try {
+      return await this.broker.handleQuestion(request, next)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      const noAnswerer = /NO_PROVIDER|no user-questions answerer/i.test(message)
+      if (noAnswerer) this.log.warn(`提问交还宿主：桌面无答案方（${message}），不是本插件的结论`)
+      else this.log.warn(`提问链路失败：${message}`)
+      throw error
+    }
   }
 
   private admitted(accountId: string, message: SemanticMessage): boolean {

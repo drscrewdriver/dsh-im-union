@@ -2,6 +2,28 @@
 
 本项目版本号遵循语义化版本；发布面与宿主兼容矩阵见 `scripts/hosts.mjs`（README 管理块同源）。
 
+## 0.5.12（审批 / 交互提问通道静默失效修复：#3 收口）
+
+**根因**：`subscribeEvent` 在 0.5.10 线被写回「探测式 4 参」——首档 `ctx.on(event, {}, handler, options)` 在 cordis 上**不抛错但语义错**：`{}` 当 listener 入链，`handler` 被当成 options 变成 `{prepend: true}` 抢到链首，派发时 `Reflect.apply({}, …)` 抛 `Function.prototype.apply was called on #<Object>`。两条 waterfall（`approval/request` / `user-questions/request`）在第一个节点就断，网页 UI 永远拿不到请求，用户看到 `no approval channel is available`、`ask_user_question` 100% 失败。
+
+**修复**（最小集，只动订阅形态与提问面兜底）：
+
+- `src/host-compat/interaction.ts`：删除 `attempts` 探测，只走 cordis 唯一真实签名 `on(name, listener, options?)`；保留 `ctx.on` 非函数守卫，新增 `handler` 非函数守卫（warn + 不进总线），`try/catch` 失败只降级 noop + warn，绝不拖垮插件 apply。
+- `user-questions/request` 分支：删掉 `async () => ({ answers: [] })` 兜底——那是**替用户伪造答案**（观察者当场变 claim 者，网页面板会以「模型收到空答案」的形式消失）。改为 `next` 非函数时只 warn + 返回 `undefined`。`approval/request` 的 `'unavailable'` 兜底保留（宿主审批四值之一，语义是「本层放弃裁决」而非伪造裁决）。
+- `src/engine/gateway.ts`：`handleQuestion` 的 `next()` 回退路径加分流日志（命中 `/NO_PROVIDER|no user-questions answerer/i` 记「桌面无答案方，不是本插件的结论」，未命中记原始错误），**命中与否都原样 rethrow**，语义零变化。回退路径绝不改成「挂住不返回」——那是 claim 者语义，在让位路径上会把一次可读的明确失败变成永远不返回的悬挂提问。
+- 新增 `tests/host-compat-interaction.test.mjs`（真 cordis，不用替身）7 例：listener 恒为函数 / waterfall 委派 / 审批接管 / `next` 缺位不合成答案 / 非函数 handler 守卫 / `ctx.on` 抛错降级 / `T-regression-guard`（把 `{}` 当 listener 注册，断言派发必抛 TypeError）。781+ 例全绿却漏掉本 bug 的根因，就是此前没有一处用真 cordis 派发 waterfall。
+
+**⚠️ 0.5.10 / 0.5.11 是 0.5.7「毒版」的回退，勿装**：0.5.10 的 `lib/host-compat/interaction.js` 与 0.5.7 逐字节相同（`diff -q` 无输出），是发版时误用了一份早于 0.5.8 的工作区快照（0.5.10 的 CHANGELOG 顶部仍停在 0.5.7 条目即旁证）。0.5.8 / 0.5.9 的修复在 0.5.10 那条 star 面板发版线里被整体回退，`src/` 与 `lib/` 双双回退。本版从 `17967be`（0.5.11）拉 `fix/approval-channel-0512` 分支重做最小修复，不并入本地 0.5.9 线的 `question-relay` 整套。
+
+**验证**（实测，可复现）：
+
+- 真 cordis **4.1.0** 下旧逻辑：两条事件均 `THROW: Function.prototype.apply was called on #<Object>`，网页监听器命中 **0**，warns **0**（完全静默）；换成新产物后两条事件均 `ok`、网页面板监听器命中 2。
+- 全量 `node --test`：cordis **4.0.4** 794/794 绿、cordis **4.1.0** 794/794 绿（双版本都过）。
+- `npm run typecheck` 无输出；`node scripts/verify-dist.mjs` 冒烟 5 项全过。
+- 产物核对：`npm pack` 解包后 `lib/host-compat/interaction.js` 中 `attempts` 命中数 **0**、含 `listener 不是函数` 守卫，且 `subscribeEvent` 函数体与 `src/` 编译产物逐字一致。
+
+**复验指令**：升级到 `dsh-im-union@0.5.12` 后重启 DSH，在未绑定 IM 的普通会话里 ① 触发一次需要审批的提权 → 网页面板应弹审批卡、可点、点后工具继续；② 调 `ask_user_question` → 问题卡应正常渲染、可作答、答案回到模型。两次都不应再出现 `no approval channel is available`，`~/.dsh/logs` 中不应再有 `Function.prototype.apply`。
+
 ## 0.5.7（仓库版本号回填对齐 + 产物重建重发）
 
 npm 上的 0.5.6 是直接从本仓工作区发布的：发布时把 `package.json` / `dsh.plugin.json` 的版本号改到 0.5.6，但该改动没有落进任何提交，仓库因此长期停在 0.5.5，被发布审计判为「仓库落后 npm」。本版把版本号回填到仓库并重建产物重发：代码与 0.5.6 一致（`engines.dsh` 与六个 `@deepseek-ai/dsh-*` peer 均为 `>=0.1.2-rc.1 <0.3.0-0` 有界区间），差异仅版本号与 README 双语管理块的重新同步。门禁：`npm run typecheck` 干净、`npm run hosts:check` 全绿（写点与 `hosts.mjs` 一致）、`node --test` 781/781 通过、`verify-dist` 冒烟 5 项全过。
