@@ -51,7 +51,14 @@ export interface InteractionHandlers {
 
 type Unsubscribe = () => void
 
-/** 探测式订阅：先按 4 参 + options 形态，抛错退 2 参形态，再退 3 参形态。
+/** 探测式订阅：当前宿主（0.2.x）真实签名是 `ctx.on(name, listener, options?)`，
+ * 因此 **3 参主形态优先**——把 handler 直接放进 listener 位。老宿主的重载
+ * 依次回退；早期那版把 `{}` 塞进 listener 位的 4 参探测 (`ctx.on(event, {},
+ * handler, options)`) 在 0.2.x 上会被 `reflect.bind` 包成对象 Proxy 且**不抛错**，
+ * 探测误判成功、注册进去的 listener 是个对象——waterfall 派发时
+ * `Reflect.apply` 即抛 `Function.prototype.apply was called on #<Object>`。
+ * 故对每个探测显式声明 listener 位实参，只有该位确为函数时才认作真接管；
+ * 非函数形态（legacy 4 参）仅在所有函数形态都抛错后作兜底，杜绝再次假订阅。
  * handler 允许返回值（waterfall 接管语义长在返回值上）。 */
 export function subscribeEvent(
   ctx: CordisLike,
@@ -60,21 +67,32 @@ export function subscribeEvent(
   options?: { global?: boolean; prepend?: boolean },
 ): Unsubscribe {
   if (typeof ctx.on !== 'function') return () => undefined
-  const attempts: Array<() => unknown> = [
-    () => (ctx.on as any)(event, {}, handler, options),
-    () => (ctx.on as any)(event, handler),
-    () => (ctx.on as any)(event, {}, handler),
+  const attempts: Array<{ run: () => unknown; listener: unknown }> = [
+    // 主形态：ctx.on(event, handler, options) —— listener 位是 handler（函数）
+    { run: () => (ctx.on as any)(event, handler, options), listener: handler },
+    // 无 options 重载：ctx.on(event, handler)
+    { run: () => (ctx.on as any)(event, handler), listener: handler },
+    // legacy 4 参回退（某些老宿主第二参是 filter/scope，handler 在第三位）：
+    // listener 位（第二参）是对象，不作为确认成功，仅在上面两臂都抛错后兜底。
+    { run: () => (ctx.on as any)(event, {}, handler, options), listener: undefined },
   ]
   let lastError: unknown
+  let fallbackUnsub: Unsubscribe | undefined
   for (const attempt of attempts) {
     try {
-      const ret = attempt()
-      if (typeof ret === 'function') return ret as Unsubscribe
-      return () => undefined
+      const ret = attempt.run()
+      const unsub: Unsubscribe = typeof ret === 'function' ? (ret as Unsubscribe) : () => undefined
+      if (typeof attempt.listener === 'function') {
+        // listener 位确为函数 → 真接管，立即返回。
+        return unsub
+      }
+      // 非函数形态：记为兜底，继续尝试；不认作确认成功。
+      fallbackUnsub = unsub
     } catch (error) {
       lastError = error
     }
   }
+  if (fallbackUnsub) return fallbackUnsub
   ctx.logger('dsh-im-union').warn(`事件订阅失败 ${event}: ${lastError instanceof Error ? lastError.message : String(lastError)}`)
   return () => undefined
 }

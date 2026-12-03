@@ -11,6 +11,7 @@ import {
 import { detectCapabilities, optionalService } from '../lib/host-compat/services.js'
 import { messageSourceFor } from '../lib/host-compat/session-source.js'
 import { readFileBytes } from '../lib/host-compat/fs-api.js'
+import { subscribeEvent } from '../lib/host-compat/interaction.js'
 
 const fakeLogger = () => ({ debug() {}, info() {}, warn() {}, error() {} })
 
@@ -97,4 +98,61 @@ test('readFileBytes：readBytes 优先、readAll 回退、双缺显式降级', a
   assert.deepEqual(await readFileBytes({ readBytes: () => new Uint8Array([1]) }, 'p'), new Uint8Array([1]))
   assert.deepEqual(await readFileBytes({ readAll: () => 'hi' }, 'p'), new TextEncoder().encode('hi'))
   await assert.rejects(() => readFileBytes({}, 'p'), /UnsupportedError|缺少/)
+})
+
+// ---- ask_user_question apply 异常回归（im-union-ask-apply-fix）----
+// 宿主形态 ctx.on(name, listener, options?)：把任意 listener 用 reflect.bind 的
+// Proxy 包一层（模拟 events.ts:305 + reflect.ts:448），并记录实际注册进事件表的
+// listener，供契约断言。
+const makeHostCtx = () => {
+  const registered = []
+  const ctx = {
+    logger: fakeLogger,
+    on(name, listener, options) {
+      // reflect.bind 对任意入参都包成 Proxy（对象是合法 target，不抛错）——
+      // 正是这个特性让旧的 4 参探测把 {} 当 listener 时“误成功”。
+      const bound = new Proxy(listener, { apply() { throw new Error('unused') } })
+      registered.push({ name, listener, bound, options })
+      return () => undefined
+    },
+  }
+  return { ctx, registered }
+}
+
+test('subscribeEvent：注册进事件表的 listener 必为 function（非对象）', () => {
+  const { ctx, registered } = makeHostCtx()
+  const handler = () => ({ answers: [] })
+  subscribeEvent(ctx, 'user-questions/request', handler, { global: true, prepend: true })
+  assert.ok(registered.length >= 1, '至少命中一次订阅探测')
+  // 首臂应为 3 参主形态：listener 位直接是我们的 handler（函数）
+  const first = registered[0]
+  assert.equal(first.name, 'user-questions/request')
+  assert.equal(typeof first.listener, 'function', 'listener 位必须是函数，不能是 {} 对象')
+})
+
+test('subscribeEvent：waterfall 派发不抛 Function.prototype.apply was called on #<Object>', async () => {
+  const { ctx, registered } = makeHostCtx()
+  const nextResult = { answers: [{ id: 'q1', selected: ['a'] }] }
+  let nextCalled = 0
+  const handler = (request, next) => {
+    // waterfall 接管语义：handler 返回值即 answer；next 透传给宿主回调
+    nextCalled += 1
+    return { answers: request.questions ? request.questions.map((q) => ({ id: q.id, selected: [] })) : [] }
+  }
+  subscribeEvent(ctx, 'user-questions/request', handler, { global: true, prepend: true })
+  const { listener } = registered[0]
+  // 模拟 events.ts waterfall 的 Reflect.apply(callback, thisArg, [request, next])
+  const request = { questions: [{ id: 'q1' }] }
+  const next = async () => nextResult
+  let thrown
+  let result
+  try {
+    result = Reflect.apply(listener, undefined, [request, next])
+  } catch (error) {
+    thrown = error
+  }
+  assert.equal(thrown, undefined, `waterfall 派发不应抛错：${thrown && thrown.message}`)
+  assert.ok(!(thrown && /Function.prototype.apply was called/.test(thrown.message)))
+  assert.equal(nextCalled, 1, 'handler 应被真正调用')
+  assert.deepEqual(result, { answers: [{ id: 'q1', selected: [] }] }, 'handler 返回值需透传')
 })

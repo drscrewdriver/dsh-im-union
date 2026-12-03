@@ -2,6 +2,10 @@
 
 本项目版本号遵循语义化版本；发布面与宿主兼容矩阵见 `scripts/hosts.mjs`（README 管理块同源）。
 
+## 0.5.12（修复 subscribeEvent 探测导致 ask_user_question / 审批 apply 异常）
+
+`src/host-compat/interaction.ts` 的 `subscribeEvent` 原以 4 参形态 `ctx.on(event, {}, handler, options)` 作为探测首臂：在当前宿主（0.2.x）真实签名 `ctx.on(name, listener, options?)` 下，`{}` 被当作 listener，经 `reflect.bind` 包成对象 Proxy 且**不抛错**，探测误判成功、把对象注册进事件表；`user-questions.ask()` / 审批走 `waterfall` 派发时对该 listener 执行 `Reflect.apply`，即抛 `Function.prototype.apply was called on #<Object>, which is an object and not a function`，导致 ask 工具（限时/一直阻塞两种形态）与审批接管失效。本版将探测重排为 **3 参主形态优先**（`ctx.on(event, handler, options)` → `ctx.on(event, handler)` → legacy 4 参兜底），并对每个探测显式声明 listener 位实参——仅当该位确为函数时才认作真接管，杜绝再次假订阅；waterfall 接管语义（返回值透传、`next` 透传）保留不变。新增契约测试覆盖「注册进事件表的 listener 必为 function」与「waterfall 派发不抛 apply 异常」。门禁：`npm run typecheck` 干净、`node --test` 789/789 通过、`verify-dist` 冒烟 5 项全过、`scripts/sync-hosts.mjs` 写点一致。
+
 ## 0.5.7（仓库版本号回填对齐 + 产物重建重发）
 
 npm 上的 0.5.6 是直接从本仓工作区发布的：发布时把 `package.json` / `dsh.plugin.json` 的版本号改到 0.5.6，但该改动没有落进任何提交，仓库因此长期停在 0.5.5，被发布审计判为「仓库落后 npm」。本版把版本号回填到仓库并重建产物重发：代码与 0.5.6 一致（`engines.dsh` 与六个 `@deepseek-ai/dsh-*` peer 均为 `>=0.1.2-rc.1 <0.3.0-0` 有界区间），差异仅版本号与 README 双语管理块的重新同步。门禁：`npm run typecheck` 干净、`npm run hosts:check` 全绿（写点与 `hosts.mjs` 一致）、`node --test` 781/781 通过、`verify-dist` 冒烟 5 项全过。
