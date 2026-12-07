@@ -1,3 +1,7 @@
+## 0.5.13（星标页脚版本改为构建期派生）
+
+- 页脚版本不再手写：`scripts/star-version.mjs` 在 prebuild/prepack 时从 package.json 现读并回写，任何发布路径都不可能再带出旧版本号（本版修复 0.5.12 页脚仍显示 0.5.11 的问题）。
+
 # Changelog
 
 本项目版本号遵循语义化版本；发布面与宿主兼容矩阵见 `scripts/hosts.mjs`（README 管理块同源）。
