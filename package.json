@@ -37,7 +37,9 @@
     "test": "npm run build && node scripts/run-tests.mjs && node scripts/verify-dist.mjs",
     "hosts:check": "node scripts/sync-hosts.mjs",
     "hosts:sync": "node scripts/sync-hosts.mjs --write",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "check:version": "node scripts/star-version.mjs --check",
+    "prebuild": "node scripts/star-version.mjs"
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
