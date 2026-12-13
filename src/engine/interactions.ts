@@ -61,6 +61,20 @@ const CANCEL_WORDS = ['c', 'cancel', '取消']
 
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000
 
+/** im_ask 的结构化结果（超时/拒绝都返回，不抛）。 */
+export interface ToolAskOutcome {
+  answer: string
+  source: 'user' | 'timeout' | 'denied'
+  elapsedMs: number
+}
+
+/** im_approve 的结构化结果（一次人工裁决；不缓存）。 */
+export interface ToolApproveOutcome {
+  outcome: 'approved' | 'denied' | 'timeout'
+  byUserId?: string
+  elapsedMs: number
+}
+
 /** 从 agent 对象防御式取会话 id（ACP 先例：agent.session.id；不保证老线同形）。 */
 export function sessionIdOfAgent(agent: unknown): string | undefined {
   if (agent === null || typeof agent !== 'object') return undefined
@@ -101,7 +115,7 @@ export class InteractionBroker {
   private beginWait(
     key: string,
     resolveOuter: (value: AskValue) => void,
-    opts: { abortValue: AskValue; timeoutValue: AskValue; signal?: AbortSignal },
+    opts: { abortValue: AskValue; timeoutValue: AskValue; signal?: AbortSignal; timeoutMs?: number },
   ): { armed: boolean; settle: (value: AskValue) => void; armTimeout: () => void } {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -125,7 +139,7 @@ export class InteractionBroker {
       armed: true,
       settle,
       armTimeout: () => {
-        timer = setTimeout(() => settle(opts.timeoutValue), this.timeoutMs)
+        timer = setTimeout(() => settle(opts.timeoutValue), opts.timeoutMs ?? this.timeoutMs)
       },
     }
   }
@@ -138,14 +152,27 @@ export class InteractionBroker {
     const sessionId = sessionIdOfAgent(request.agent)
     const chat = sessionId !== undefined ? this.deps.resolveChat(sessionId) : undefined
     if (chat === undefined) return next()
+    const outcome = await this.hostedApproval(chat, request)
+    return outcome ?? next()
+  }
+
+  /**
+   * 审批在指定聊天闭环（im_approve 与宿主 approval/request 共用同一状态机）。
+   * adapter 缺席 / 同聊天已有 pending → undefined（调用方决定 next 或按拒绝）。
+   */
+  private async hostedApproval(
+    chat: ChatSessionRef,
+    request: ApprovalRequest,
+    timeoutMs?: number,
+  ): Promise<ApprovalOutcome | undefined> {
     const adapter = this.deps.getAdapter(chat.accountId)
-    if (adapter === undefined) return next()
+    if (adapter === undefined) return undefined
     const key = this.keyOf(chat.address)
-    if (this.pendings.has(key)) return next()
+    if (this.pendings.has(key)) return undefined
 
     // 按钮面（caps.nativeChoices + askChoices）：与文本回复竞速；出卡失败才回落文本菜单。
     if (typeof adapter.askChoices === 'function' && adapter.caps.nativeChoices === true) {
-      const raced = await this.approvalViaButtons(adapter, chat, key, request)
+      const raced = await this.approvalViaButtons(adapter, chat, key, request, timeoutMs)
       if (raced !== undefined) return raced
     }
 
@@ -170,6 +197,7 @@ export class InteractionBroker {
         abortValue: 'cancelled',
         timeoutValue: 'cancelled',
         ...(signal !== undefined ? { signal } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       })
       if (!wait.armed) return
       wait.armTimeout()
@@ -188,6 +216,7 @@ export class InteractionBroker {
     chat: ChatSessionRef,
     key: string,
     request: ApprovalRequest,
+    timeoutMs?: number,
   ): Promise<ApprovalOutcome | undefined> {
     const promptText = `需要审批：工具 ${request.toolName ?? '未知'}${request.reason ? `（${request.reason}）` : ''}`
     return new Promise<ApprovalOutcome | undefined>((resolveOuter) => {
@@ -202,6 +231,7 @@ export class InteractionBroker {
         abortValue: 'cancelled',
         timeoutValue: 'cancelled',
         ...(request.signal !== undefined ? { signal: request.signal } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       })
       if (!wait.armed) return
       wait.armTimeout()
@@ -281,42 +311,119 @@ export class InteractionBroker {
     const chat = sessionId !== undefined ? this.deps.resolveChat(sessionId) : undefined
     const items = request.questions ?? []
     if (chat === undefined || items.length === 0) return next()
-    const adapter = this.deps.getAdapter(chat.accountId)
-    if (adapter === undefined) return next()
-    const key = this.keyOf(chat.address)
-    if (this.pendings.has(key)) return next()
-
     const answers: QuestionAnswer['answers'] = []
     for (const item of items) {
-      const lines = [item.header ? `【${item.header}】` : '', item.question ?? '', item.detail ? `说明：${item.detail}` : '']
-        .filter((line) => line !== '')
-        .join('\n')
-      const optionLines = (item.options ?? []).map((opt, i) => `${i + 1}. ${opt.label}`)
-      const hint =
-        optionLines.length > 0
-          ? item.multiSelect === true
-            ? '回复序号（可多选，逗号分隔）或直接输入自定义答案'
-            : '回复序号或直接输入自定义答案'
-          : '请直接输入答案'
-      try {
-        await adapter.reply(chat.address, [lines, ...optionLines, hint].join('\n'))
-      } catch (error) {
-        this.deps.logWarn(`提问投递失败，交还网页: ${(error as Error).message}`)
-        return next()
-      }
-      const answer = await new Promise<QuestionAnswer['answers'][number]>((resolveAnswer) => {
-        const wait = this.beginWait(key, (v) => resolveAnswer(v as QuestionAnswer['answers'][number]), {
-          abortValue: EMPTY_ANSWER_FOR(item),
-          timeoutValue: EMPTY_ANSWER_FOR(item),
-          ...(request.signal !== undefined ? { signal: request.signal } : {}),
-        })
-        if (!wait.armed) return
-        wait.armTimeout()
-        this.pendings.set(key, { kind: 'question', chat, item, settle: wait.settle })
+      const stepped = await this.askInChatItem(chat, item, {
+        ...(request.signal !== undefined ? { signal: request.signal } : {}),
       })
-      answers.push(answer)
+      // 投递失败/同聊天已有 pending：交还宿主（网页 UI 仍可处理）。
+      if (stepped.status === 'denied') return next()
+      answers.push(stepped.answer)
     }
     return { answers }
+  }
+
+  /**
+   * 单题问答核心（宿主 waterfall 与 im_ask 共用）。
+   * denied = 无适配器/同聊天已有 pending/提问投递失败；超时与 abort 都落 timeout
+   * （空答案与用户回包在 consumeInbound 里可区分：用户回包必然非空）。
+   */
+  private async askInChatItem(
+    chat: ChatSessionRef,
+    item: NonNullable<QuestionRequest['questions']>[number],
+    opts: { signal?: AbortSignal; timeoutMs?: number },
+  ): Promise<{ status: 'user' | 'timeout' | 'denied'; answer: QuestionAnswer['answers'][number] }> {
+    const adapter = this.deps.getAdapter(chat.accountId)
+    if (adapter === undefined) return { status: 'denied', answer: EMPTY_ANSWER_FOR(item) }
+    const key = this.keyOf(chat.address)
+    if (this.pendings.has(key)) return { status: 'denied', answer: EMPTY_ANSWER_FOR(item) }
+
+    const lines = [item.header ? `【${item.header}】` : '', item.question ?? '', item.detail ? `说明：${item.detail}` : '']
+      .filter((line) => line !== '')
+      .join('\n')
+    const optionLines = (item.options ?? []).map((opt, i) => `${i + 1}. ${opt.label}`)
+    const hint =
+      optionLines.length > 0
+        ? item.multiSelect === true
+          ? '回复序号（可多选，逗号分隔）或直接输入自定义答案'
+          : '回复序号或直接输入自定义答案'
+        : '请直接输入答案'
+    try {
+      await adapter.reply(chat.address, [lines, ...optionLines, hint].join('\n'))
+    } catch (error) {
+      this.deps.logWarn(`提问投递失败，交还网页: ${(error as Error).message}`)
+      return { status: 'denied', answer: EMPTY_ANSWER_FOR(item) }
+    }
+    const answer = await new Promise<QuestionAnswer['answers'][number]>((resolveAnswer) => {
+      const wait = this.beginWait(key, (v) => resolveAnswer(v as QuestionAnswer['answers'][number]), {
+        abortValue: EMPTY_ANSWER_FOR(item),
+        timeoutValue: EMPTY_ANSWER_FOR(item),
+        ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+        ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+      })
+      if (!wait.armed) return
+      wait.armTimeout()
+      this.pendings.set(key, { kind: 'question', chat, item, settle: wait.settle })
+    })
+    const answered = answer.selected.length > 0 || (answer.custom ?? '') !== ''
+    return { status: answered ? 'user' : 'timeout', answer }
+  }
+
+  /**
+   * im_ask：在指定聊天问一个问题。超时是渠道策略（默认拒绝），返回结构化结果，
+   * 绝不抛；业务上「超时后怎么办」不属于本模块。
+   */
+  async askInChat(
+    chat: ChatSessionRef,
+    item: { id: string; question: string; options?: string[]; multiSelect?: boolean },
+    opts: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<ToolAskOutcome> {
+    const started = Date.now()
+    const hostItem: NonNullable<QuestionRequest['questions']>[number] = {
+      id: item.id,
+      question: item.question,
+      ...(item.options !== undefined && item.options.length > 0
+        ? { options: item.options.map((label) => ({ label })) }
+        : {}),
+      ...(item.multiSelect === true ? { multiSelect: true } : {}),
+    }
+    const stepped = await this.askInChatItem(chat, hostItem, {
+      ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+      ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+    })
+    const answer =
+      stepped.answer.selected.length > 0 ? stepped.answer.selected.join(', ') : (stepped.answer.custom ?? '')
+    return {
+      answer: stepped.status === 'user' ? answer : '',
+      source: stepped.status,
+      elapsedMs: Date.now() - started,
+    }
+  }
+
+  /**
+   * im_approve：一次人工裁决（不代替宿主审批策略、不缓存裁决）。
+   * 适配器缺席/同聊天 pending → denied（fail-closed）；超时/取消 → timeout。
+   */
+  async approveInChat(
+    chat: ChatSessionRef,
+    request: { toolName: string; reason?: string; diffSummary?: string },
+    opts: { timeoutMs?: number },
+  ): Promise<ToolApproveOutcome> {
+    const started = Date.now()
+    const reasonParts = [request.reason ?? '', request.diffSummary !== undefined ? `变更：${request.diffSummary}` : '']
+      .filter((part) => part.trim() !== '')
+      .join('；')
+    const raw = await this.hostedApproval(
+      chat,
+      { toolName: request.toolName, ...(reasonParts !== '' ? { reason: reasonParts } : {}) },
+      opts.timeoutMs,
+    )
+    const outcome = raw === 'allowed-once' ? 'approved' : raw === 'rejected' ? 'denied' : raw === undefined ? 'denied' : 'timeout'
+    return {
+      outcome,
+      ...(outcome === 'approved' ? { byUserId: chat.userId } : {}),
+      elapsedMs: Date.now() - started,
+    }
   }
 
   /** 会话/账号拆除时清理其 pending（避免账号删除后审批悬挂）。 */

@@ -1,3 +1,15 @@
+## 0.6.0-rc.0（模型工具面：im_send / im_ask / im_approve / im_channel_read）
+
+新增 super-agent 端口语义的模型工具面（只执行、不判定），并把 `im_relay_result` 收窄并入 `im_send({purpose:'result'})`：
+
+- **4 个工具**：`im_send`（purpose 四值 acknowledgement/answer/result/attention；回执三态 delivered/failed/uncertain，uncertain 禁止自动重发）、`im_ask` / `im_approve`（复用既有 `InteractionBroker`：发起者限定、5 分钟默认拒绝、超时返回结果而不抛）、`im_channel_read`（只读，每条 `external:true`，limit 上限 50）。
+- **幂等靠 id**：调用方给确定性 `messageId`（ack/answer/result/attention/user 五前缀），在飞用内存 Map、历史查 `DeliveryLog.dedupKey`（新增 `byDedupKey`）；同 id 只发一次，重放返回 `reused:true` 与首次结果。
+- **门控朝「不给」**：tools 服务软取（不进 `inject`）；`when` 能力探测失败默认 **0 注册**（唯一破例是显式 `tools.allowUnscoped:true`），谓词 fail-closed；仅 `im-orchestrator` / `im-worker` 且已绑定 IM 账号的会话可见，子代理只留 `im_channel_read`。注册 `im-orchestrator` / `im-worker` 两个预设（默认仍是 im-concise）。
+- **入站缓存**：`im_channel_read` 的材料是内存环形缓存（50 条/线程、32 线程、LRU、不落盘），仅工具面注册成功时创建；SECURITY.md 增补该红线。
+- **兼容**：15 个渠道适配器、`DeliveryRecord` 字段集、25 条命令与 `/relay` 行为零改动。
+
+门禁：`npm run typecheck` 干净；`node scripts/run-tests.mjs` **831/831 通过**（新增 9 个套件：tools-names / tools-register / tools-gate / tools-outbox / tools-send / tools-read / tools-ask / tools-approve / inbound-ring）；`verify-dist` 冒烟 5 项全过；`npm run hosts:check` 全绿。
+
 ## 0.5.13（星标页脚版本改为构建期派生）
 
 - 页脚版本不再手写：`scripts/star-version.mjs` 在 prebuild/prepack 时从 package.json 现读并回写，任何发布路径都不可能再带出旧版本号（本版修复 0.5.12 页脚仍显示 0.5.11 的问题）。

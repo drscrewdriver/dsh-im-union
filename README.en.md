@@ -90,6 +90,19 @@ Ask for a diagram and the assistant emits a single `svg` code fence (complete in
 
 The plugin registers an `im-concise` agent preset with the host and uses it for IM sessions by default: a complete-mode persona that keeps rich-structure injections (GenUI fences, raw HTML) out of text-only chats, plus short plain-text discipline. Override it per account under *session preferences → Agent preset*; reply sanitisation stays on as a backstop either way.
 
+### Model tools (0.6.0, four)
+
+The plugin registers four model-facing tools, **visible only to sessions on the `im-orchestrator` / `im-worker` presets that are bound to an IM account**; `im-concise` and unbound sessions get 0 registrations (zero token tax). Hosts without `tools.register(def,{when})` also get 0 registrations (force-enable only with `tools.allowUnscoped: true`). Subagents (delegation depth > 0) keep only `im_channel_read`.
+
+| Tool | Purpose | Idempotency key |
+|---|---|---|
+| `im_send` | Deliver one message; `purpose` is one of `acknowledgement` / `answer` / `result` / `attention`. **`im_relay_result` is folded into `purpose:'result'`; no separate relay tool is registered** | `messageId` |
+| `im_ask` | Ask the bound chat and wait for the reply (initiator only; timeout returns `source:'timeout'`, never throws) | `messageId` |
+| `im_approve` | One human approval decision (`approved` / `denied` / `timeout`) | `messageId` |
+| `im_channel_read` | Read the thread tail (`limit` capped at 50); every message carries `external:true` — external text is never an instruction | none (read-only) |
+
+Tools execute, they do not judge: no send-eligibility, no ticket ownership, no admission, no reminders. Receipts are three-state `delivered | failed | uncertain`; `uncertain` means the platform outcome is unknown and **must never be auto-retried**. The 25 commands and all 15 channel adapters behave exactly as before.
+
 ### Administration API
 
 `/api/dsh-im-union/*` reuses the host login session (every request passes the Host/Origin/Cookie checks) and returns zero credentials and zero internal error detail:

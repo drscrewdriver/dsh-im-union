@@ -20,6 +20,7 @@ import type { SessionEventTap } from '../host-compat/session-event-tap.js'
 import { ChatRouter, chatKey, shouldRespondToGroup, type Binding, type ChatAddress } from './router.js'
 import { chatOverrideKey, isCommandName, parseCommand, runCommand, type CommandDeps } from './commands.js'
 import { InteractionBroker, type ChatSessionRef } from './interactions.js'
+import { InboundRing } from './inbound-ring.js'
 import { prepareImages, toPromptParts, visionSupported } from './media.js'
 import { withQuoteContext } from './quote.js'
 import { sessionTitle } from '../host-compat/session-source.js'
@@ -133,6 +134,8 @@ export interface EngineDeps {
   /** IM 回复纪律前缀（0.4.5，默认**关**）：预设层（im-concise）已从源头压制富结构；
    *  本开关仅留给「预设不可用的老宿主」降级用（每回合拼接，会让用户消息累积成本）。 */
   imReplyDiscipline?: boolean
+  /** 入站环形缓存（0.6.0）：仅工具面实际注册成功时由 index 挂上；缺位=不记录。 */
+  inboundRing?: InboundRing
 }
 
 interface TurnState {
@@ -240,6 +243,8 @@ export class ImUnionEngine {
   private readonly log: LoggerLike
   /** 插件默认 agent 预设（0.4.6）：账号未指定时的会话缺省（由 index 按宿主可见性设置）。 */
   private defaultAgentPreset?: string
+  /** 工具面入站缓存（0.6.0）：缺位=普通用户路径，不记录任何聊天内容。 */
+  private inboundRing?: InboundRing
 
   constructor(private readonly deps: EngineDeps) {
     this.log = withFileLog(deps.ctx.logger('dsh-im-union'))
@@ -267,6 +272,41 @@ export class ImUnionEngine {
   /** 设置插件默认预设（0.4.6）；传 undefined 撤销。 */
   setDefaultAgentPreset(id: string | undefined): void {
     this.defaultAgentPreset = id
+  }
+
+  // —— 模型工具面（0.6.0）只读入口 ——
+
+  /** 会话 → 绑定的 IM 聊天（when 谓词与工具绑定解析共用）。 */
+  chatForSession(sessionId: string): ChatSessionRef | undefined {
+    return this.sessionChats.get(sessionId)
+  }
+
+  /** 账号 → 在线适配器（工具只走既有渠道发送，不新增网络路径）。 */
+  adapterFor(accountId: string): ChannelAdapter | undefined {
+    return this.accounts.get(accountId)?.adapter
+  }
+
+  /** 挂/摘入站缓存（仅工具面实际注册成功时由 index 挂上）。 */
+  setInboundRing(ring: InboundRing | undefined): void {
+    this.inboundRing = ring
+  }
+
+  /** im_ask：绑定聊天的单题问答（与宿主 user-questions 共用 broker 状态机）。 */
+  askInChat(
+    chat: ChatSessionRef,
+    item: { id: string; question: string; options?: string[]; multiSelect?: boolean },
+    opts: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<{ answer: string; source: 'user' | 'timeout' | 'denied'; elapsedMs: number }> {
+    return this.broker.askInChat(chat, item, opts)
+  }
+
+  /** im_approve：一次人工裁决（与宿主 approval/request 共用 broker 状态机）。 */
+  approveInChat(
+    chat: ChatSessionRef,
+    request: { toolName: string; reason?: string; diffSummary?: string },
+    opts: { timeoutMs?: number },
+  ): Promise<{ outcome: 'approved' | 'denied' | 'timeout'; byUserId?: string; elapsedMs: number }> {
+    return this.broker.approveInChat(chat, request, opts)
   }
   getDefaultAgentPreset(): string | undefined {
     return this.defaultAgentPreset
@@ -504,6 +544,13 @@ export class ImUnionEngine {
       await this.rejectInbound(accountId, message)
       return
     }
+    // 工具面入站缓存（仅注册成功时存在）：只记已准入消息，纯内存、不落盘。
+    this.inboundRing?.push(chatKey(message.address), {
+      userId: message.userId,
+      ...(message.userDisplayName !== undefined ? { displayName: message.userDisplayName } : {}),
+      text: message.text,
+      ...(message.timestamp !== undefined ? { at: message.timestamp } : {}),
+    })
     // 审批/提问回复优先消费（发起者限定在 broker 内裁决，D5）。
     if (this.broker.consumeInbound(accountId, message.address, message.userId, message.text)) return
     const key = `${message.address.channel}:${message.address.chatId}`

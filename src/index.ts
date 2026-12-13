@@ -27,7 +27,8 @@ import { FragmentBuffer } from './engine/fragments.js'
 import { ProactiveDelivery, handleHttp as handleProactiveHttp } from './engine/proactive.js'
 import { ConnectorService, handleHttp as handleConnectorHttp } from './engine/connector.js'
 import { createRelayStore } from './engine/relay.js'
-import { registerImPreset, IM_PRESET_ID, type AgentPresetsLike } from './engine/preset-supply.js'
+import { registerImPreset, registerSuperAgentPresets, IM_PRESET_ID, type AgentPresetsLike } from './engine/preset-supply.js'
+import { registerImTools, type ImToolDeps } from './tools/index.js'
 import { createUploadsCompat } from './host-compat/uploads-compat.js'
 import { createDeliverablesCompat } from './host-compat/deliverables-compat.js'
 import { CHANNEL_META, channelIds } from './channels/meta.js'
@@ -58,6 +59,8 @@ export interface UnionPluginConfig {
   /** 0.4.5/0.4.6：每回合 IM 纪律前缀（默认 false——预设层 im-concise 已从源头压制；
    *  仅预设不可用的老宿主需要置 true）。 */
   imReplyDiscipline?: boolean
+  /** 0.6.0 工具面唯一破例：宿主无 when 能力时强制注册 4 个工具（默认 false = 0 注册）。 */
+  tools?: { allowUnscoped?: boolean }
 }
 
 function accountRecordFromBody(body: unknown): { record: AccountRecord; secrets: Record<string, string> } {
@@ -207,16 +210,22 @@ export function apply(ctx: CordisLike, config?: Partial<UnionPluginConfig>): voi
   // 0.4.6 IM 简洁预设：向宿主 agentPresets 运行时注册 im-concise（`.agent-presets/` 目录
   // 形态已被宿主废弃——SKILL 明写 no longer read；register 面缺位=老宿主，降级为不指定预设）。
   // 服务可能晚于 apply 就绪（desktop 线实证）：10s × 12 重试环，成功/硬失败即停。
-  let presetDisposer: (() => Promise<void> | void) | undefined
+  const presetDisposers: Array<() => Promise<void> | void> = []
   let presetTries = 0
   const presetTimer = setInterval(() => {
     void (async () => {
       try {
         const result = await registerImPreset(optionalService<AgentPresetsLike>(ctx, 'agentPresets'))
         if (result.ok) {
-          presetDisposer = result.dispose
+          if (result.dispose !== undefined) presetDisposers.push(result.dispose)
+          // 0.6.0 超级代理预设：/presets 可见可选，IM 会话默认仍是 im-concise。
+          const supers = await registerSuperAgentPresets(optionalService<AgentPresetsLike>(ctx, 'agentPresets'))
+          if (supers.dispose !== undefined) presetDisposers.push(supers.dispose)
+          if (!supers.ok && supers.reason !== undefined) log.warn(`超级代理预设注册降级: ${supers.reason}`)
           engine.setDefaultAgentPreset(IM_PRESET_ID)
-          log.info(`IM 会话默认预设：${IM_PRESET_ID}（persona 完整模式，富结构引导从源头阻断）`)
+          log.info(
+            `IM 会话默认预设：${IM_PRESET_ID}（persona 完整模式，富结构引导从源头阻断）；超级代理预设 im-orchestrator / im-worker 已注册`,
+          )
           clearInterval(presetTimer)
           return
         }
@@ -247,6 +256,43 @@ export function apply(ctx: CordisLike, config?: Partial<UnionPluginConfig>): voi
     stateDir,
   })
   void accounts.startAll()
+
+  // 0.6.0 模型工具面：tools 服务软取（不进 inject）+ when 能力探测。
+  // 探测失败默认 **0 注册**（普通用户与今天逐字相同）；服务晚就绪走 10s × 12 重试环。
+  let toolsDispose: (() => void) | undefined
+  let toolsTimer: ReturnType<typeof setInterval> | undefined
+  const toolsDeps: ImToolDeps = {
+    resolveChat: (sessionId) => engine.chatForSession(sessionId),
+    getAdapter: (accountId) => engine.adapterFor(accountId),
+    ...(deliveryLog !== undefined ? { deliveryLog } : {}),
+    askInChat: (chat, item, opts) => engine.askInChat(chat, item, opts),
+    approveInChat: (chat, request, opts) => engine.approveInChat(chat, request, opts),
+    allowUnscoped: config?.tools?.allowUnscoped === true,
+    logInfo: (msg) => log.info(msg),
+    logWarn: (msg) => log.warn(msg),
+  }
+  const tryRegisterTools = (): boolean => {
+    // 服务未就绪：静默等重试（不刷日志）。
+    if (optionalService(ctx, 'tools') === undefined) return false
+    const result = registerImTools(ctx, toolsDeps)
+    if (result.status === 'registered') {
+      toolsDispose = result.dispose
+      // 入站缓存仅在工具面实际注册成功时创建并挂上（0 注册 → 不占内存）。
+      engine.setInboundRing(result.inboundRing)
+      return true
+    }
+    return result.status !== 'absent'
+  }
+  if (!tryRegisterTools()) {
+    let toolTries = 0
+    toolsTimer = setInterval(() => {
+      const done = tryRegisterTools()
+      if (done || ++toolTries >= 12) {
+        if (toolsTimer !== undefined) clearInterval(toolsTimer)
+        if (!done) log.info('tools 面 2 分钟内未就绪，本周期不注册模型工具')
+      }
+    }, 10000)
+  }
 
   // T2.6 主动投递：目标库文件态 + 账号解析（歧义不猜，报 no-account）。
   const proactive = new ProactiveDelivery({
@@ -600,10 +646,18 @@ export function apply(ctx: CordisLike, config?: Partial<UnionPluginConfig>): voi
       admin.dispose()
       detachInteraction()
       clearInterval(presetTimer)
+      if (toolsTimer !== undefined) clearInterval(toolsTimer)
       try {
-        void presetDisposer?.()
+        toolsDispose?.()
       } catch {
         // 卸载失败留给宿主生命周期。
+      }
+      for (const disposePreset of presetDisposers) {
+        try {
+          void disposePreset()
+        } catch {
+          // 卸载失败留给宿主生命周期。
+        }
       }
     }
   }, `${PLUGIN_NAME}: lifecycle`)

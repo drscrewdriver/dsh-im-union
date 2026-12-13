@@ -31,7 +31,7 @@ export interface DeliveryRecord {
   attempts: number
   /** 用户可见摘要（≤160 字符，零 secret）。 */
   summary: string
-  /** 超时补发判重键（sessionId+turn）；无键=普通投递。 */
+  /** 判重键：普通投递=超时补发判重（sessionId+turn）；工具面=确定性幂等键 messageId。无键=普通投递。 */
   dedupKey?: string
   /** 失败粗分类（'rejected'/'network'/'unsupported'），非异常原文。 */
   error?: string
@@ -203,6 +203,18 @@ export class DeliveryLog {
   /** 判重：该 dedupKey 是否已投递过（T2.9 超时补发用）。 */
   seen(dedupKey: string): boolean {
     return this.records.some((r) => r.dedupKey === dedupKey && r.status === 'delivered')
+  }
+
+  /**
+   * 幂等查询：该 dedupKey 最近一条记录（任意状态）。
+   * 工具面重放要返回「首次结果」而不是重发——failed/uncertain 也照样复用。
+   */
+  byDedupKey(dedupKey: string): DeliveryRecord | undefined {
+    for (let i = this.records.length - 1; i >= 0; i -= 1) {
+      const record = this.records[i]
+      if (record !== undefined && record.dedupKey === dedupKey) return record
+    }
+    return undefined
   }
 
   /** 可补发集合：确定性失败且未达上限；uncertain 绝不出现（D7）。 */

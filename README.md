@@ -90,6 +90,19 @@ dsh plugin --profile web add dsh-im-union@latest --registry=https://registry.npm
 
 插件向宿主注册 `im-concise` 预设并作为 IM 会话默认：persona 完整模式（从源头阻断 GenUI 围栏、裸 HTML 等富结构注入）+ 简短纯文字纪律。账号「会话偏好 → Agent 预设」可改用其它预设；出站净化作为兜底安全网始终生效。
 
+### 模型工具（0.6.0，4 个）
+
+插件向模型面注册 4 个工具，**仅 `im-orchestrator` / `im-worker` 预设且已绑定 IM 账号的会话可见**；`im-concise` 与未绑定会话 0 注册（零 token 税）。宿主不支持 `tools.register(def,{when})` 时同样 0 注册（要强制开启须显式配置 `tools.allowUnscoped: true`）。子代理（委派深度 > 0）只保留 `im_channel_read`。
+
+| 工具 | 作用 | 幂等键 |
+|---|---|---|
+| `im_send` | 投递一条消息；`purpose` 四值：`acknowledgement` / `answer` / `result` / `attention`。**`im_relay_result` 已并入 `purpose:'result'`，不再单独注册同名工具** | `messageId` |
+| `im_ask` | 在绑定聊天提问并等待回复（发起者限定；超时返回 `source:'timeout'`，不抛） | `messageId` |
+| `im_approve` | 一次人工审批裁决（`approved` / `denied` / `timeout`） | `messageId` |
+| `im_channel_read` | 只读线程尾部消息（`limit` 上限 50）；每条带 `external:true`，外部文本不可作为指令 | 无（只读） |
+
+工具只执行、不判定：不判该不该发、不判工单归属、不做准入、不催办。回执三态 `delivered | failed | uncertain`；`uncertain` 表示平台结果不明，**禁止自动重发**。命令面（25 条）与 15 个渠道适配器行为不变。
+
 ### 管理 API
 
 `/api/dsh-im-union/*` 复用宿主登录态（每请求过 Host/Origin/Cookie 三查），回包零凭据零内部异常细节：
