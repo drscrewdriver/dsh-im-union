@@ -1,3 +1,11 @@
+## 0.6.0-rc.3 (2026-12-14)
+
+**重打 0.6.0-rc.3：rc.2 在 npm 上留下了 staged 占位记录，无法再发布。**
+
+- rc.2 的 publish 返回 409 Cannot publish over previously staged version；该 staged 记录不可覆盖也不可发布（RELEASE-DISCIPLINE §二·2 记录过同类事故：CCI 0.18.2 → 0.18.3、0.20.0-rc.1 → rc.2）。
+- 代码与 rc.2 一致（tests/host-matrix.test.mjs 的上界已与 hosts.mjs 的 enginesRange 对齐到 <0.4.0-0）。
+- 验证：npm test 退 0；npm view dsh-im-union@0.6.0-rc.3 命中。
+
 ## 0.6.0-rc.2 (2026-12-14)
 
 **重打 0.6.0-rc.2：rc.1 的 tag CI 止于矩阵用例里写死的上界。**
