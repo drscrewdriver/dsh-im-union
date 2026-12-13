@@ -1,3 +1,11 @@
+## 0.6.0-rc.2 (2026-12-14)
+
+**重打 0.6.0-rc.2：rc.1 的 tag CI 止于矩阵用例里写死的上界。**
+
+- tests/host-matrix.test.mjs：engines.dsh 区间断言的上界由 <0.3.0-0 改为 <0.4.0-0，与 hosts.mjs 的 enginesRange 一致。
+- rc.1 已经发到 npm（tag rc），按纪律不覆盖已发布版本，故前进到 rc.2。
+- 验证：npm test 退 0。
+
 ## 0.6.0-rc.1 (2026-12-13)
 
 **0.3.0-rc.1 兼容声明：宿主上界与 React peer 一并放宽。**

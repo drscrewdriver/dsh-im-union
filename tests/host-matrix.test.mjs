@@ -66,8 +66,8 @@ test('六个 rc 宿主版本是支持矩阵的子集', () => {
   }
 })
 
-test('engines.dsh 是有界区间：下限＝矩阵起点、上限 <0.3.0-0', () => {
-  assert.equal(enginesRange, `>=${supportedHosts[0]} <0.3.0-0`)
+test('engines.dsh 是有界区间：下限＝矩阵起点、上限 <0.4.0-0', () => {
+  assert.equal(enginesRange, `>=${supportedHosts[0]} <0.4.0-0`)
   assert.equal(plugin.engines.dsh, enginesRange)
   assert.equal(pkg.engines.dsh, enginesRange)
 })
