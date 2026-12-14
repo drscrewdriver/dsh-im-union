@@ -261,13 +261,14 @@ test('心跳无 ACK = 僵尸连接：主动断开并自动重连（不等服务�
   })
   await adapter.connect()
   const socket = ws.made[0]
-  // 20ms 心跳间隔且不回 ACK：第二拍即应判定僵尸。
-  socket.emit({ op: 10, d: { heartbeat_interval: 20 } })
-  await nap(70)
+  // 60ms 心跳间隔且不回 ACK：第二拍即应判定僵尸。窗口取足，避免并行跑测时的
+  // 事件循环饥饿把第二拍拖出观测窗（曾以 20ms/70ms 观测，实测只数到 1 拍即假红）。
+  socket.emit({ op: 10, d: { heartbeat_interval: 60 } })
+  await nap(400)
   assert.ok(socket.sent.some((f) => f.op === 1), '第一拍正常发心跳')
   assert.equal(socket.readyState, 3, '无 ACK 的第二拍→判定僵尸并断开')
   assert.ok(logs.some((m) => m.includes('僵尸连接')), `需留痕判定原因，实际：${JSON.stringify(logs)}`)
-  await nap(25)
+  await nap(150)
   assert.equal(ws.made.length, 2, '僵尸断开后自动重连')
   await adapter.disconnect()
 })
@@ -281,8 +282,8 @@ test('ACK 正常时不误判僵尸：每拍收到 HEARTBEAT_ACK 即清位', asyn
     if (frame.op === 1) socket.emit({ op: 11 }) // 立即回 ACK
     origSend(data)
   }
-  socket.emit({ op: 10, d: { heartbeat_interval: 20 } })
-  await nap(90)
+  socket.emit({ op: 10, d: { heartbeat_interval: 60 } })
+  await nap(500)
   const beats = socket.sent.filter((f) => f.op === 1)
   assert.ok(beats.length >= 2, `多拍心跳应持续，实际 ${beats.length} 拍`)
   assert.equal(ws.made.length, 1, '有 ACK 就不得误判僵尸而重建连接')
