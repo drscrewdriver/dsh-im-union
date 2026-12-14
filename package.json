@@ -29,17 +29,21 @@
     "SECURITY.md",
     "CHANGELOG.md",
     "LICENSE",
-    "THIRD_PARTY_NOTICES.md"
+    "THIRD_PARTY_NOTICES.md",
+    "bdd"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-client.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node scripts/run-tests.mjs && node scripts/verify-dist.mjs",
+    "test": "npm run build && node scripts/run-tests.mjs && node scripts/verify-dist.mjs && node scripts/check-bdd-anchors.mjs",
     "hosts:check": "node scripts/sync-hosts.mjs",
     "hosts:sync": "node scripts/sync-hosts.mjs --write",
     "prepack": "npm run build",
     "check:version": "node scripts/star-version.mjs --check",
-    "prebuild": "node scripts/star-version.mjs"
+    "prebuild": "node scripts/star-version.mjs",
+    "bdd:gen": "node scripts/gen-bdd-shadow.mjs --write",
+    "bdd:check": "node scripts/gen-bdd-shadow.mjs --check",
+    "test:shadow": "node scripts/test-shadow.mjs --check"
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
