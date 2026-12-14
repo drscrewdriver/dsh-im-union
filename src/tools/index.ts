@@ -11,11 +11,13 @@
  */
 import type { CordisLike } from '../types.js'
 import { optionalService } from '../host-compat/services.js'
+import { subscribeEvent } from '../host-compat/interaction.js'
 import type { ChannelAdapter } from '../channels/types.js'
 import type { DeliveryLog } from '../engine/delivery-log.js'
 import { InboundRing } from '../engine/inbound-ring.js'
 import { sessionIdOfAgent, type ChatSessionRef, type ToolApproveOutcome, type ToolAskOutcome } from '../engine/interactions.js'
-import { hostSupportsWhen, type ToolsServiceLike } from './host-support.js'
+import { hostScopedRegistries, hostSupportsWhen, type ToolsServiceLike } from './host-support.js'
+import { createToolSink, type ToolSink, type ToolSinkMode } from './tool-sink.js'
 import { createToolGate } from './gate.js'
 import { IM_TOOL } from './names.js'
 import { Outbox } from './outbox.js'
@@ -59,6 +61,8 @@ export interface ToolRegistrationResult {
   status: ToolRegistrationStatus
   registered: number
   names: string[]
+  /** 注册路径：when（0.2.2 线）/ registry（0.2.3+ 线）/ legacy（无收窄手段）。 */
+  mode?: ToolSinkMode
   dispose?: () => void
   /** 仅在实际注册成功时创建（0 注册 → 结构不存在）。 */
   inboundRing?: InboundRing
@@ -96,12 +100,13 @@ export function registerImTools(ctx: CordisLike, deps: ImToolDeps): ToolRegistra
     return { status: 'absent', registered: 0, names: [] }
   }
   const canScope = hostSupportsWhen(service)
-  if (!canScope && deps.allowUnscoped !== true) {
-    deps.logInfo('宿主无 tools.register(def,{when})——工具面不注册（普通用户零影响）')
+  const canRegistry = hostScopedRegistries(service)
+  if (!canScope && !canRegistry && deps.allowUnscoped !== true) {
+    deps.logInfo('宿主既无 tools.register(def,{when}) 也无 tools.include(registry)——工具面不注册（普通用户零影响）')
     return { status: 'no-when', registered: 0, names: [] }
   }
-  if (!canScope) {
-    deps.logWarn('宿主无 when 能力，但 tools.allowUnscoped=true：工具将对所有会话可见（非推荐路径）')
+  if (!canScope && !canRegistry) {
+    deps.logWarn('宿主无任何收窄能力，但 tools.allowUnscoped=true：工具将对所有会话可见（非推荐路径）')
   }
 
   const inboundRing = new InboundRing()
@@ -224,18 +229,29 @@ export function registerImTools(ctx: CordisLike, deps: ImToolDeps): ToolRegistra
   const disposers: Array<() => void> = []
   const names: string[] = []
   const tools = service as ToolsServiceLike
+  const sink = createToolSink(
+    {
+      ...(typeof ctx.effect === 'function' ? { effect: ctx.effect.bind(ctx) } : {}),
+      subscribe: (event, handler) => subscribeEvent(ctx, event, handler),
+    },
+    tools as unknown as Parameters<typeof createToolSink>[1],
+    canScope,
+    canRegistry,
+    (agent) => gate.exposed(agent),
+    { logWarn: deps.logWarn },
+  )
   for (const def of defs) {
     try {
       // 成员调用：register 闭包依赖 this（detach 会抛 layers undefined）。
       const when = canScope
         ? (context: { agent?: unknown }): boolean => gate.allows(context?.agent, def.name)
         : undefined
-      const dispose = tools.register(
+      const dispose = sink.register(
         {
           ...def,
           output: { schema: OUTPUT_SCHEMA, render: (_a: unknown, value: unknown) => textBlock(value) },
         },
-        when !== undefined ? { when } : undefined,
+        when,
       )
       if (typeof dispose === 'function') disposers.push(dispose as () => void)
       names.push(def.name)
@@ -247,12 +263,21 @@ export function registerImTools(ctx: CordisLike, deps: ImToolDeps): ToolRegistra
     inboundRing.dispose()
     return { status: 'error', registered: 0, names: [] }
   }
-  deps.logInfo(`模型工具已注册：${names.join(', ')}（when ${canScope ? '按会话门控' : '未门控（allowUnscoped）'}）`)
+  // B 路径：注册表接进宿主作用域 + 挂 agent/created（其它路径是空操作）。
+  try {
+    sink.bind()
+  } catch (error) {
+    deps.logWarn(`工具注册表接入失败（工具已注册但收窄可能失效）: ${(error as Error).message}`)
+  }
+  deps.logInfo(
+    `模型工具已注册：${names.join(', ')}（收窄方式 ${sink.mode === 'when' ? 'when 逐 step' : sink.mode === 'registry' ? 'registry 逐 agent' : '未门控（allowUnscoped）'}）`,
+  )
 
   return {
     status: 'registered',
     registered: names.length,
     names,
+    mode: sink.mode,
     inboundRing,
     dispose: () => {
       for (const dispose of disposers.reverse()) {

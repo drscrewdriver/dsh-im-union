@@ -1,3 +1,44 @@
+## 0.6.0-rc.4 (2026-12-14)
+
+**0.3 线运行期门控改造（工具面三路分派）**
+
+**问题**：0.2.3-alpha.3 起宿主注册面换成「单参 `register(tool)` + `include(registry)`」，
+逐 agent 收窄改由 `AgentToolRegistry.set(agent, names)` 负责。本仓此前用
+`hostSupportsWhen()` 判定，rc.1 上 `register.length === 1` 且无 `resolve`，于是判定为
+「无 when 能力」→ **0 注册**：插件装上了，4 个工具一个都不出现。
+
+**改动**：
+
+- 新增 `src/tools/tool-sink.ts`：三路分派 `when`（0.2.2 线，逐 step）/ `registry`
+  （0.2.3+ 线，逐 agent）/ `legacy`（无收窄手段）。A 优先于 B，因为逐 step 比逐 agent 更细。
+- 自带 `createLocalRegistry()`：与宿主 `AgentToolRegistry` 同形的实现（`set` 只接受已登记名字、
+  同文案抛错；`get`/`getAll` 按 agent 收窄；无 scope 回全量供 `include()` 的目录视图）。
+  宿主 `@deepseek-ai/dsh-tools/pipeline` 解析不到时用它，**不退回实例级全注册**——
+  rc.1 的 `include()` 只要求 `Pick<ToolRegistry,'get'|'getAll'>`，同形实现照样成立。
+- `src/tools/host-support.ts` 新增 `hostScopedRegistries(tools)`（判 `typeof tools.include === 'function'`），
+  与 `hostSupportsWhen` 在 tag 上互斥。
+- **修 `hostSupportsWhen` 的 arity 判据**：0.2.2 线的宿主是
+  `register(definition, options: ToolRegistrationOptions = {})`，第二参带默认值 → `.length` 恒为 1，
+  与 0.2.1 的真·单参 `register(definition)` 无法区分。旧判据 `register.length >= 2` 因此
+  **永远为 false**，A 路（when）在任何宿主上都进不去：rc.1 上碰巧落进 registry 路看不出问题，
+  但声明范围内的 0.2.2 线会退化成 `no-when` → 0 注册，4 个工具整段消失。
+  现改为「`include` 缺席 + 形参表确有第二参」（读 `Function.prototype.toString`，默认值不影响判定），
+  并用真实签名（带默认值）的 mock 锁住该行为。
+- `src/tools/index.ts` 的分派改为 `canScope || canRegistry` 才注册，返回值新增 `mode` 字段回传实际路径。
+- `registry` 路在 `bind()` 里 `include(registry)` 并挂 `agent/created`，用 `gate.exposed(agent)` 收窄；
+  `set()` 抛错 → 该 agent 记全量可见 + warn 一次（fail-open 只发生在装配层，绝不抛回宿主）。
+  事件订阅走 `host-compat/interaction.ts` 的 `subscribeEvent`，**不直接摸 `ctx.on`**：
+  0.2.x 上把 `{}` 塞进 listener 位会被包成对象 Proxy 且不抛错，派发时才炸。
+- `src/types.ts` 的 `ToolsServiceLike` 补 `include?: (registry: unknown) => () => void`。
+
+**验证**：
+
+- `node --test tests/tools-register.test.mjs tests/tools-sink.test.mjs` → pass 14 / fail 0。
+- 把 `canRegistry` 强制改成 `false` → 「rc.1 形状 → registered:4」断言变红；恢复 → 绿。
+- 把 `hostSupportsWhen` 换回 `register.length >= 2` → 「0.2.2 线真实签名」断言变红；恢复 → 绿。
+- `npm run typecheck && npm run hosts:check && npm test` 全退 0：tests 840 / pass 840 / fail 0
+  （基线 831，新增 9 例），dist 冒烟 5 项全过。
+
 ## 0.6.0-rc.3 (2026-12-14)
 
 **重打 0.6.0-rc.3：rc.2 在 npm 上留下了 staged 占位记录，无法再发布。**

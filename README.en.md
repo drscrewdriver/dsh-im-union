@@ -24,6 +24,32 @@ Highlights:
 dsh plugin --profile web add dsh-im-union@latest --registry=https://registry.npmjs.org/
 ```
 
+### Which version: `latest` or `@rc`
+
+**`latest` is `0.5.13`, and it declares the old range `>=0.1.2-rc.1 <0.3.0-0` — a DSH 0.3 host refuses to install it.**
+
+The build carrying the new upper bound `<0.4.0-0` currently sits only on the `rc` dist-tag:
+
+| dist-tag | version | `engines.dsh` | Installs on 0.3? |
+|---|---|---|---|
+| `latest` | `0.5.13` | `>=0.1.2-rc.1 <0.3.0-0` | ❌ refused |
+| `rc` | `0.6.0-rc.3` | `>=0.1.2-rc.1 <0.4.0-0` | ✅ |
+
+So **DSH 0.2.x users** take the default command, and **DSH 0.3 users must ask for `@rc` explicitly**:
+
+```sh
+# DSH 0.3 line (0.3.0-alpha.1 / 0.3.0-rc.1 / 0.3.0)
+dsh plugin --profile web add dsh-im-union@rc --registry=https://registry.npmjs.org/
+```
+
+Why `latest` was not moved to `0.6.0-rc.3`: 0.5 → 0.6 is a **major-version jump** (four new model
+tools — `im_send` / `im_ask` / `im_approve` / `im_channel_read` — plus the per-session gating
+rework), and `0.6.0-rc.3` is still an **rc**. Pointing `latest` at an rc means every default user
+gets a pre-release. The discipline here: finish and merge the 0.6-line code adaptation first, then
+move `latest` once `0.6.0` is a real release.
+
+The `next` tag is a historical zombie (it points at the `0.0.1` placeholder package) — **do not use it**.
+
 Then add accounts in the "IM union bridge" panel: most channels use credential binding (secrets are one-way into the vault and never echoed back); WeChat/WhatsApp use QR pairing; the WeCom self-built app channel requires pointing your callback URL (`/api/dsh-im-union/wecom-app/callback`) in its console. See `SECURITY.md` for the non-negotiable privacy red lines and `THIRD_PARTY_NOTICES.md` for the clean-room provenance.
 
 **Install prerequisites**:

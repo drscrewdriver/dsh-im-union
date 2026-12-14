@@ -24,6 +24,31 @@ DeepSeek Harness 的 IM 联合桥——净室重写，能力合集来自社区�
 dsh plugin --profile web add dsh-im-union@latest --registry=https://registry.npmjs.org/
 ```
 
+### 装哪个版本：`latest` 还是 `@rc`
+
+**默认 `latest` = `0.5.13`，它声明的是旧区间 `>=0.1.2-rc.1 <0.3.0-0`——DSH 0.3 线会被宿主直接拒装。**
+
+带新上界 `<0.4.0-0` 的版本目前只在 `rc` 这个 dist-tag 上：
+
+| dist-tag | 版本 | `engines.dsh` | 0.3 宿主能装？ |
+|---|---|---|---|
+| `latest` | `0.5.13` | `>=0.1.2-rc.1 <0.3.0-0` | ❌ 会被拒 |
+| `rc` | `0.6.0-rc.3` | `>=0.1.2-rc.1 <0.4.0-0` | ✅ |
+
+所以 **DSH 0.2.x 用户用默认命令**；**DSH 0.3 用户必须显式指定 `@rc`**：
+
+```sh
+# DSH 0.3 线（0.3.0-alpha.1 / 0.3.0-rc.1 / 0.3.0）
+dsh plugin --profile web add dsh-im-union@rc --registry=https://registry.npmjs.org/
+```
+
+为什么没有把 `latest` 直接抬到 `0.6.0-rc.3`：0.5 → 0.6 是**跨大版本**（新增 4 个模型工具面
+`im_send` / `im_ask` / `im_approve` / `im_channel_read`，外加逐会话门控改造），而且 `0.6.0-rc.3`
+仍是 **rc**——把 rc 设成 `latest` 等于让所有默认用户吃预发布。按纪律：先把 0.6 线的代码适配做完并合并，
+等 `0.6.0` 正式版出来再抬 `latest`。
+
+`next` 这个 tag 是历史遗留的僵尸 tag（指向 `0.0.1` 占位包），**不要用**。
+
 装好后在宿主侧栏/设置页的「IM 联合桥」面板添加账号：大部分渠道走凭据绑定（Bot Token/App 凭据，secret 字段只单向入库不回显）；微信/WhatsApp 走扫码绑定；企微自建应用需将本插件管理面回调 URL（`/api/dsh-im-union/wecom-app/callback`）配入后台接收服务器。隐私与凭据红线见 `SECURITY.md`；第三方依赖声明见 `THIRD_PARTY_NOTICES.md`（净室重实现，不复制任何上游源码）。
 
 **安装前提**：
