@@ -3,3 +3,4 @@ lib/
 *.tgz
 .compat-results/
 .DS_Store
+.local/
