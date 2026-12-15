@@ -729,7 +729,7 @@
       "rcVersion": "0.6.59-rc.1",
       "type": "B",
       "published": {
-        "rc": false,
+        "rc": true,
         "release": false
       }
     },
