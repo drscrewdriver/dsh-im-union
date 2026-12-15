@@ -44,7 +44,7 @@
     "bdd:gen": "node scripts/gen-bdd-shadow.mjs --write",
     "bdd:check": "node scripts/gen-bdd-shadow.mjs --check",
     "test:shadow": "node scripts/test-shadow.mjs --check",
-    "lint": "npm run typecheck && node scripts/gen-bdd-shadow.mjs --check && node scripts/test-shadow.mjs --check"
+    "lint": "eslint . && npm run typecheck && node scripts/gen-bdd-shadow.mjs --check && node scripts/test-shadow.mjs --check"
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
@@ -85,9 +85,13 @@
     }
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.10.0",
     "@types/qrcode": "^1.5.6",
-    "typescript": "^5.9.2"
+    "eslint": "^10.11.0",
+    "globals": "^17.12.0",
+    "typescript": "^5.9.2",
+    "typescript-eslint": "^8.71.0"
   },
   "dsh": {
     "bundle": {
