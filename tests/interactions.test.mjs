@@ -260,3 +260,55 @@ test('提问超时返回空答（不阻塞宿主链路）', async () => {
   const answer = await inflight
   assert.deepEqual(answer.answers, [{ id: 'q9', selected: [], custom: '' }])
 })
+
+test('rc.3 强期限提问：IM 侧没答完 → 交还宿主（不伪造空答案）', async () => {
+  const a = makeBroker({ timeoutMs: 30 })
+  let nextCalled = 0
+  const next = async () => {
+    nextCalled += 1
+    return { answers: [{ id: 'q9', selected: ['HOST'] }] }
+  }
+  const answer = await a.broker.handleQuestion(
+    {
+      agent: { session: { id: 'sess-1' } },
+      questions: [{ id: 'q9', question: '宿主强期限' }],
+      timeout: { id: 't-1' },
+    },
+    next,
+  )
+  assert.equal(nextCalled, 1, '超时后必须交还宿主')
+  assert.deepEqual(answer.answers, [{ id: 'q9', selected: ['HOST'] }], '返回宿主的答案而非空答案')
+  assert.ok(a.warns.some((w) => w.includes('强期限')), '留下取证日志')
+})
+
+test('rc.3 强期限提问：IM 侧答完仍按接管返回（tag=timeout 才交还）', async () => {
+  const a = makeBroker({ timeoutMs: 5000 })
+  const inflight = a.broker.handleQuestion(
+    {
+      agent: { session: { id: 'sess-1' } },
+      questions: [{ id: 'q1', question: '宿主强期限', options: [{ label: 'A' }] }],
+      timeout: { id: 't-2' },
+    },
+    a.next,
+  )
+  await waitUntil(() => a.adapter.replies.length === 1)
+  a.broker.consumeInbound('acct-1', dm, 'u1', '1')
+  const answer = await inflight
+  assert.deepEqual(answer.answers, [{ id: 'q1', selected: ['A'] }])
+  assert.equal(a.nextCalls.length, 0, '答完不应委派')
+})
+
+test('wait 形态（timed）不影响既有接管路径', async () => {
+  const a = makeBroker({ timeoutMs: 5000 })
+  const inflight = a.broker.handleQuestion(
+    {
+      agent: { session: { id: 'sess-1' } },
+      questions: [{ id: 'q1', question: '前台等待', options: [{ label: 'A' }] }],
+      wait: { callId: 'call-1', timed: true },
+    },
+    a.next,
+  )
+  await waitUntil(() => a.adapter.replies.length === 1)
+  a.broker.consumeInbound('acct-1', dm, 'u1', '1')
+  assert.deepEqual((await inflight).answers, [{ id: 'q1', selected: ['A'] }])
+})

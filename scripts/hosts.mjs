@@ -54,6 +54,15 @@ export const supportedHosts = Object.freeze([
   '0.2.2-rc.1',
   // 0.3 线（2026-12-13 用户裁定：接受 0.3.0-rc.1，上限抬到 <0.4.0-0）
   '0.3.0-rc.1',
+  // rc.2 于 2026-12-17 入列：CUA 转内置设置车（cua-bundle 整包退役、槽 +1
+  // plugins.item.control、CUA 包群 experimental/→computer-use/）。本插件不消费
+  // CUA 包、不按宿主内部路径 import，契约面零断裂。
+  '0.3.0-rc.2',
+  // rc.3 于 2026-12-17 入列：阻塞提问/审批的宿主级超时（AskUserQuestionRequest 的
+  // wait / timeoutMs 互斥、QuestionCardSnapshot.autoReject、ApprovalCardInput.rejectCountdown）
+  // + 内置 chat preset 收紧工具面。本插件接管 user-questions/request，故 engine 侧
+  // 显式处理 `timeout` 形态（超时交还宿主，不伪造空答案）——见 src/engine/interactions.ts。
+  '0.3.0-rc.3',
 ])
 
 /** peerDependencies 共用的枚举串（精确枚举无暗坑：caret 与 `<x-0` 上界实测漏 rc 线）。 */

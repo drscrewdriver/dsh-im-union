@@ -5,7 +5,7 @@
 # @bdd-anchor: ToolApproveOutcome
 # @bdd-anchor: sessionIdOfAgent
 # @bdd-anchor: InteractionBroker
-# @bdd-hash: 4391913ca7ad
+# @bdd-hash: ef0774fb3764
 
 Feature: engine/interactions
   作为本仓维护者

@@ -311,6 +311,10 @@ export class InteractionBroker {
     const chat = sessionId !== undefined ? this.deps.resolveChat(sessionId) : undefined
     const items = request.questions ?? []
     if (chat === undefined || items.length === 0) return next()
+    // 宿主强期限（0.3.0-rc.3+ 的 `timeout` 形态）：宿主自己计时并在到期时以
+    // ASK_TIMED_OUT 收尾，本层拿不到剩余时间 → IM 侧没答完就必须交还宿主，
+    // 绝不能回一个空答案让宿主以为「已答」。
+    const hostDeadline = request.timeout !== undefined
     const answers: QuestionAnswer['answers'] = []
     for (const item of items) {
       const stepped = await this.askInChatItem(chat, item, {
@@ -318,6 +322,10 @@ export class InteractionBroker {
       })
       // 投递失败/同聊天已有 pending：交还宿主（网页 UI 仍可处理）。
       if (stepped.status === 'denied') return next()
+      if (stepped.status === 'timeout' && hostDeadline) {
+        this.deps.logWarn('宿主强期限提问在 IM 侧未答完，交还宿主（到期由宿主 ASK_TIMED_OUT 收尾）')
+        return next()
+      }
       answers.push(stepped.answer)
     }
     return { answers }

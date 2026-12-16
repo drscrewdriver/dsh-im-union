@@ -5,7 +5,7 @@
 # @bdd-anchor: QuestionAnswer
 # @bdd-anchor: InteractionHandlers
 # @bdd-anchor: subscribeEvent
-# @bdd-hash: a0d73da81c79
+# @bdd-hash: 138c2364cce2
 
 Feature: host-compat/interaction
   作为本仓维护者

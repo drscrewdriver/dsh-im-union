@@ -1,3 +1,22 @@
+## 0.6.65 (2026-12-17)
+
+**0.3.0-rc.3 适配：宿主强期限提问的交接语义**
+
+**问题**：0.3.0-rc.3 把阻塞提问改成两支——带 `wait`（前台可认领等待）或带
+`timeout: { id }`（宿主自己计时，到期取消请求并以 `ASK_TIMED_OUT` 收尾）。
+本仓接管 `user-questions/request`（waterfall 返回值即答案），拿不到宿主剩余时间；
+IM 侧等到超时会返回**空答案**，宿主据此认为「已答」，于是用户看到卡片消失却什么都没答。
+
+**改动**：
+
+- `src/host-compat/interaction.ts`：`QuestionRequest` 显式声明 `timeout` / `wait` 两支（可选）。
+- `src/engine/interactions.ts`：请求带 `timeout` 且 IM 侧超时 → `return next()` 交还宿主，
+  由宿主按 `ASK_TIMED_OUT` 收尾；正常答完仍按接管返回。附带一条取证日志。
+- `scripts/hosts.mjs`：枚举补 `0.3.0-rc.2` / `0.3.0-rc.3`（README 管理块随 sync 下发）。
+- 测试：新增 3 格（强期限超时交还 / 强期限答完仍接管 / `wait` 形态不回归）。
+
+**声明面**：`engines.dsh` 与 peer 区间未变（`>=0.1.2-rc.1 <0.4.0-0`），矩阵未复跑。
+
 ## 0.6.64 (2026-12-14)
 
 **0.3 线运行期门控改造（工具面三路分派）**

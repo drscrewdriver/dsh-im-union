@@ -34,6 +34,13 @@ export interface QuestionRequest {
   }>
   agent?: unknown
   signal?: AbortSignal
+  /**
+   * 宿主强期限（0.3.0-rc.3+）：带 `timeout.id` 的请求由宿主计时，到期宿主取消请求并
+   * 以 `ASK_TIMED_OUT` 收尾。本层看不到剩余时间（`watchTimeout` 是 Client 面）。
+   */
+  timeout?: { id?: string }
+  /** 前台可认领等待（timed 形态）；与 `timeout` 互斥（rc.3 起两支只能命中一支）。 */
+  wait?: { callId?: string; timed?: boolean }
   [key: string]: unknown
 }
 
