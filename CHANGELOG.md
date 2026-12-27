@@ -1,3 +1,15 @@
+## 0.6.66-rc.1 (2026-12-27)
+
+- **DSH 0.4.0 适配（alpha.2+ workspaceFiles 新签名）**：`src/host-compat/deliverables-compat.ts` 的产物回传读面删除了宿主从未提供的 `readAll` 死分支；`readBytes` 仍是唯一读面，并按 `scopeOf(sessionId, signal)` 返回的 scope 形状分派两代：
+  - **新线（rc.1）**：`scopeOf(sessionId, signal)` 返回带 `roots` 的授权 scope；相对路径按授权根绝对化（优先本地主机绑定；Windows/UNC 根走 win32、POSIX 根走 posix；非本地主机带 `hostId`），调用 `readBytes(scope, { path, hostId? }, {}, signal)` 四参形状。不再传 `{offset, length: 20 MiB}`：rc.1 的 `range.length` 受宿主 `maxBytes`（默认 2 MiB）上限约束，改走整文件读（宿主 `maxFileBytes` 默认 32 MiB），20 MiB 回传上限仍由本模块把关。
+  - **旧线（≤0.4.0-alpha.1）**：保留 `{sessionId, workspaceRoot}` scope 与位置参数 `path` 的调用；`workspaceOverrides` 仅在此旧路径作覆盖。`scopeOf` 返回 undefined/未解析时不再调用 `readBytes`，记 warn 并返回 undefined。
+  - **诊断如实**：任一路径失败（scope 未解析、readBytes 抛错、返回不可解码、超 20 MiB）都记 `unverified` 与原因，下一次成功恢复 `passed`；此前读失败仍报 `passed`。
+  - **测试**：`tests/deliverables-compat.test.mjs` 重写为 10 例：scopeOf 返回值/绝对路径/hostId/空 options/signal 形状、readAll 不被调用、失败不换位重试、旧线两代 scope、诊断 passed↔unverified。
+- `engines.dsh` 与 `@deepseek-ai/dsh-*` peer 上界抬到 `<0.5.0-0`。
+- **同时携带工作树中已在进行的「0.2.3+ 宿主管理 API 503 收口」**：`src/admin/api.ts` 注册 `auth` 策略（管理面 required、raw 回调 anonymous）、新宿主识别 `connection.admit` 后不再二次自检、双缺仍 fail-closed 503；`src/types.ts` 补 `WebServerLike.auth` 与 `ConnectionLike.admit`；新增 `tests/admin-api.test.mjs`（见 0.6.65 节）。
+
+
+
 ## 0.6.65 (2026-12-17)
 
 **0.3.0-rc.3 适配：宿主强期限提问的交接语义**
@@ -16,6 +28,25 @@ IM 侧等到超时会返回**空答案**，宿主据此认为「已答」，于�
 - 测试：新增 3 格（强期限超时交还 / 强期限答完仍接管 / `wait` 形态不回归）。
 
 **声明面**：`engines.dsh` 与 peer 区间未变（`>=0.1.2-rc.1 <0.4.0-0`），矩阵未复跑。
+
+**0.2.3+ 宿主管理 API 503 收口**
+
+**问题**：0.2.3-alpha.1 起宿主删除 `connection.requestRejection`（准入移至 WebServer 的
+`webserver/authorize` 与 `connection.admit`），本仓管理 API 仍据此判断认证服务就绪，
+导致带有效登录 Cookie 访问 `/api/dsh-im-union/*` 仍恒返 503 JSON；同时 raw 回调在
+新宿主缺 `auth: 'anonymous'` 声明会被默认 `required` 拦下。
+
+**改动**：
+
+- `src/admin/api.ts`：路由注册声明 `auth` 策略（管理面 `required`、raw 回调 `anonymous`）；
+  老宿主保留 `requestRejection` 闸，新宿主识别 `connection.admit` 后不再二次自检；
+  两代能力皆无仍 fail-closed 503。
+- `src/types.ts`：`WebServerLike` 增补 `auth` 与 peer 参数，`ConnectionLike` 增补 `admit`。
+- 测试：新增 `tests/admin-api.test.mjs`（新宿主 200 / 路由策略 / 回调匿名 / 写闸 /
+  老宿主 401·403 / 老宿主不被 admit 绕过 / 双缺 503）；bdd 镜像随 `bdd:gen` 同步。
+
+**实测**：0.3.0-rc.4 宿主格：无 Cookie 401；token 换 Cookie 后 `/api/dsh-im-union/ping`
+由 503 → 200；raw 回调匿名可达 handler。`npm test` 863/863，`npm run lint` 通过。
 
 ## 0.6.64 (2026-12-14)
 

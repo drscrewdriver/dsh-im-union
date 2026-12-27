@@ -39,12 +39,22 @@ export interface WebServerLike {
   register(def: {
     kind?: string
     path: string
-    handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void | Promise<void>
+    handler: (
+      req: import('node:http').IncomingMessage,
+      res: import('node:http').ServerResponse,
+      peer?: unknown,
+    ) => void | Promise<void>
+    /** 0.2.3-alpha.1+ 路由准入策略；老宿主忽略该字段（仍在 handler 内用 requestRejection）。 */
+    auth?: WebAuthPolicy | ((request: { url: URL; method?: string }) => WebAuthPolicy)
   }): unknown | (() => void)
 }
 
+export type WebAuthPolicy = 'anonymous' | 'required' | 'deny'
+
 export interface ConnectionLike {
   requestRejection?: (request: { headers: import('node:http').IncomingHttpHeaders }) => 401 | 403 | undefined
+  /** 新时代认证入口（与 requestRejection 互斥）：宿主在 WebServer 路由层完成准入后才进 handler。 */
+  admit?: unknown
   createSharedFetchHandler?: unknown
 }
 

@@ -3,9 +3,9 @@
 # @bdd-anchor: SettingsSectionHooks
 # @bdd-anchor: SettingsServiceLike
 # @bdd-anchor: WebServerLike
+# @bdd-anchor: WebAuthPolicy
 # @bdd-anchor: ConnectionLike
-# @bdd-anchor: CredentialsLike
-# @bdd-hash: df33609273c1
+# @bdd-hash: f5beee55c9bd
 
 Feature: types
   作为本仓维护者
@@ -14,7 +14,7 @@ Feature: types
 
   Scenario: 【现状】types 的导出面与锚点一致
     Given 源码文件 "src/types.ts" 存在于当前工作树
-    And 其导出面包含 `LoggerLike`、`SettingsSectionHooks`、`SettingsServiceLike`、`WebServerLike`、`ConnectionLike`、`CredentialsLike`
+    And 其导出面包含 `LoggerLike`、`SettingsSectionHooks`、`SettingsServiceLike`、`WebServerLike`、`WebAuthPolicy`、`ConnectionLike`
     When 运行本仓门禁测试（含 bdd-anchors 核对）
     Then 镜像 bdd/types.feature 的锚点与源码导出一一对应
 

@@ -52,7 +52,7 @@ export const supportedHosts = Object.freeze([
   '0.2.1-rc.5',
   // 0.2.2 line
   '0.2.2-rc.1',
-  // 0.3 线（2026-12-13 用户裁定：接受 0.3.0-rc.1，上限抬到 <0.4.0-0）
+  // 0.3 线（2026-12-13 用户裁定：接受 0.3.0-rc.1，上限抬到 <0.5.0-0）
   '0.3.0-rc.1',
   // rc.2 于 2026-12-17 入列：CUA 转内置设置车（cua-bundle 整包退役、槽 +1
   // plugins.item.control、CUA 包群 experimental/→computer-use/）。本插件不消费
@@ -63,10 +63,15 @@ export const supportedHosts = Object.freeze([
   // + 内置 chat preset 收紧工具面。本插件接管 user-questions/request，故 engine 侧
   // 显式处理 `timeout` 形态（超时交还宿主，不伪造空答案）——见 src/engine/interactions.ts。
   '0.3.0-rc.3',
+  // 0.4.0 line: adapted 2026-12-27 (timer std:timer, readBytes, compaction validation, LLM /types)
+  '0.4.0-alpha.1',
+  '0.4.0-alpha.2',
+  '0.4.0-alpha.3',
+  '0.4.0-rc.1',
 ])
 
 /** peerDependencies 共用的枚举串（精确枚举无暗坑：caret 与 `<x-0` 上界实测漏 rc 线）。 */
-export const peerRange = `>=${supportedHosts[0]} <0.4.0-0`
+export const peerRange = `>=${supportedHosts[0]} <0.5.0-0`
 /** 已实测宿主细胞：仅供 README 展示 / 矩阵脚本，不再下发给 peer。 */
 export const hostCells = supportedHosts.join(' || ')
 

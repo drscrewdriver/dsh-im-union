@@ -5,7 +5,7 @@
 # @bdd-anchor: AdminRequest
 # @bdd-anchor: AdminHandler
 # @bdd-anchor: validateMutation
-# @bdd-hash: f0d5067e9c03
+# @bdd-hash: 73fb079f43f6
 
 Feature: admin/api
   作为本仓维护者
