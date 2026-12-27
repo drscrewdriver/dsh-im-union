@@ -1,4 +1,6 @@
-## 0.6.66-rc.1 (2026-12-27)
+## 0.6.66 (2026-12-27)
+
+**正式版**：与 `0.6.66-rc.1` 同构建转正（代码一致，经 rc 通道验证）。
 
 - **DSH 0.4.0 适配（alpha.2+ workspaceFiles 新签名）**：`src/host-compat/deliverables-compat.ts` 的产物回传读面删除了宿主从未提供的 `readAll` 死分支；`readBytes` 仍是唯一读面，并按 `scopeOf(sessionId, signal)` 返回的 scope 形状分派两代：
   - **新线（rc.1）**：`scopeOf(sessionId, signal)` 返回带 `roots` 的授权 scope；相对路径按授权根绝对化（优先本地主机绑定；Windows/UNC 根走 win32、POSIX 根走 posix；非本地主机带 `hostId`），调用 `readBytes(scope, { path, hostId? }, {}, signal)` 四参形状。不再传 `{offset, length: 20 MiB}`：rc.1 的 `range.length` 受宿主 `maxBytes`（默认 2 MiB）上限约束，改走整文件读（宿主 `maxFileBytes` 默认 32 MiB），20 MiB 回传上限仍由本模块把关。
