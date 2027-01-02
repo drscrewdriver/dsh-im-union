@@ -4,7 +4,7 @@
 # @bdd-anchor: DeliverablesCompat
 # @bdd-anchor: extractDeliverables
 # @bdd-anchor: createDeliverablesCompat
-# @bdd-hash: 931f2ac0e776
+# @bdd-hash: a22faf69752f
 
 Feature: host-compat/deliverables-compat
   作为本仓维护者

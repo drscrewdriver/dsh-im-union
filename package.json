@@ -1,6 +1,6 @@
 {
   "name": "dsh-im-union",
-  "version": "0.6.66",
+  "version": "0.7.0",
   "description": "Union IM bridge for DeepSeek Harness 鈥?clean-room merge of dsh-im and dsh-im-connect capabilities, compatible across 0.1.2-rc.1 .. 0.2.1-rc.2 hosts.",
   "type": "module",
   "license": "MIT",
@@ -94,6 +94,27 @@
     "typescript-eslint": "^8.71.0"
   },
   "dsh": {
+      "dataDirsVersion": 3,
+      "dataDirs": [
+        {
+          "id": "dsh-im-union-data",
+          "root": "dshHome",
+          "path": "dsh-im-union",
+          "resolve": {
+            "fromSetting": "stateDir"
+          },
+          "allowOutsideHome": true,
+          "role": "config",
+          "exclude": [
+            "secrets.json",
+            "*.log"
+          ],
+          "label": {
+            "zh": "IM Union 状态",
+            "en": "IM Union state"
+          }
+        }
+      ],
     "bundle": {
       "patch": "./cordis.patch.yml"
     },

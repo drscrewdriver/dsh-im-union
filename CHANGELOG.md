@@ -1,3 +1,8 @@
+## 0.7.0 (2027-01-02)
+
+- **`dsh.dataDirs` 协议 v3 声明**：`dsh-im-union-data`（`root: "dshHome"`、`path: "dsh-im-union"`、`resolve.fromSetting: "stateDir"`、`allowOutsideHome: true`、`role: "config"`，排除 `secrets.json` 与 `*.log`），声明账号/投递/白名单等自有状态；`stateDir` 配置可改位置。仅静态元数据，不新增运行时依赖。
+- 验证：`dsh-data-dirs validate` ok（v3，1 area，0 error / 0 warning）；typecheck / lint / test / build 全绿。
+
 ## 0.6.66 (2026-12-27)
 
 **正式版**：与 `0.6.66-rc.1` 同构建转正（代码一致，经 rc 通道验证）。
