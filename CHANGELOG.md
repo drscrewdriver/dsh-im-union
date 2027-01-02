@@ -1,3 +1,7 @@
+## 0.7.1 (2027-01-02)
+
+- **`dsh.dataDirs` 协议 v3 声明（strict 零警告）**：按统一数据目录协议声明 `dsh-im-union` 区域并补充凭据/日志类 `exclude`（见 package.json）；`dataDirsVersion` 升到 3。仅 manifest 元数据变更，无运行时行为改动。
+
 ## 0.7.0 (2027-01-02)
 
 - **`dsh.dataDirs` 协议 v3 声明**：`dsh-im-union-data`（`root: "dshHome"`、`path: "dsh-im-union"`、`resolve.fromSetting: "stateDir"`、`allowOutsideHome: true`、`role: "config"`，排除 `secrets.json` 与 `*.log`），声明账号/投递/白名单等自有状态；`stateDir` 配置可改位置。仅静态元数据，不新增运行时依赖。
